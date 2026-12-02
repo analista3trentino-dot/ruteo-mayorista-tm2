@@ -123,62 +123,88 @@
   let S = null, ui = {tab: 'hoy', dia: '', sem: '', modo: 'semana', mes: '', abiertos: new Set(), mapaDia: 'todos'};
   function saludo(){ const h = new Date().getHours(); return h < 12 ? 'Buen día' : h < 19 ? 'Buenas tardes' : 'Buenas noches'; }
   function nombreSesion(s){ if (!s) return ''; if (s.rol === 'sup') return SUPERVISORAS[s.id].nombre; if (s.rol === 'rep') return (REP.get(s.id) || {}).nombre || s.id; return 'Vista general'; }
+  const ICO_P = {
+    rep: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-8h10v8M7 17h10"/></svg>',
+    sup: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17.5" cy="9" r="2.5"/><path d="M16 14.2a5 5 0 0 1 5.5 4.8"/></svg>',
+    gen: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6-4.5-4.2 6.1-.7z"/></svg>',
+    flecha: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+    volver: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 6 9 12 15 18"/></svg>',
+  };
   function portada(){
     const s = sesion();
-    const box = document.createElement('div'); box.id = 'portada'; box.className = 'pt';
+    const box = document.createElement('div'); box.id = 'portada'; box.className = 'portada';
     const tel = String(SOPORTE.telefono).replace(/\D/g, '').replace(/^0/, '595');
+    const nom = s ? String(nombreSesion(s)).split(' ')[0] : '';
+    const seguir = s ? `<span class="po-av${s.rol === 'sup' ? ' s' : s.rol === 'gen' ? ' j' : ''}" ${s.rol === 'rep' ? `style="background:${(REP.get(s.id) || {}).color}"` : ''}>${s.rol === 'gen' ? ICO_P.gen : esc(iniciales(nombreSesion(s)))}</span><span class="po-txt"><small>Continuar como</small><b>${esc(nombreSesion(s))}</b><em>${s.rol === 'sup' ? 'Supervisora · ' + s.id : s.rol === 'rep' ? 'Repositor · ' + s.id : 'Vista general · TM2'}</em></span><span class="po-ir">${ICO_P.flecha}</span>` : '';
     box.innerHTML = `
-      <div class="pt-cielo">
-        <div class="pt-sol"></div><div class="pt-estantes" aria-hidden="true">${'<i></i>'.repeat(18)}</div>
-        <div class="pt-top"><img src="imagenes/logo-trentino.png" alt="Trentino" class="pt-logo"><a class="pt-sop" href="https://wa.me/${tel}?text=${encodeURIComponent('Hola ' + SOPORTE.nombre + ', tengo una duda con la app de Ruteo Mayorista TM2')}" target="_blank" rel="noopener">${ICO.wa}<span>Soporte</span></a></div>
-        <div class="pt-tit"><span class="pt-canal">Canal Mayorista · TM2</span><h1>Ruteo<br><em>Mayorista</em></h1><p>${saludo()}${s ? ', ' + esc(String(nombreSesion(s)).split(' ')[0]) : ''} · ${largo(HOY)}</p></div>
+      <div class="po-fondo" aria-hidden="true">
+        <svg class="po-ruta" viewBox="0 0 400 800" preserveAspectRatio="xMidYMid slice">
+          <path class="po-camino" d="M-20 690 C 80 640, 120 560, 210 560 S 360 470, 300 380 S 90 300, 150 200 S 330 120, 430 60"/>
+          <path class="po-camino dos" d="M-30 300 C 60 330, 120 250, 190 240 S 300 180, 420 210"/>
+          <circle class="po-punto" r="6"><animateMotion dur="9s" repeatCount="3" path="M-20 690 C 80 640, 120 560, 210 560 S 360 470, 300 380 S 90 300, 150 200 S 330 120, 430 60"/></circle>
+          <circle class="po-pin" cx="210" cy="560" r="5"/><circle class="po-pin" cx="300" cy="380" r="5"/><circle class="po-pin" cx="150" cy="200" r="5"/>
+        </svg>
+        <div class="po-brillo"></div>
       </div>
-      <div class="pt-hoja">
-        ${s ? `<button type="button" class="pt-seguir" id="ptSeguir"><span class="av" style="--c:#0F766E">${esc(iniciales(nombreSesion(s)))}</span><span class="pt-sg"><small>Continuar como</small><b>${esc(nombreSesion(s))}</b><em>${s.rol === 'sup' ? 'Supervisora · ' + s.id : s.rol === 'rep' ? 'Repositor · ' + s.id : 'Las dos supervisoras'}</em></span><span class="pt-ir">${ICO.chev}</span></button>
-          <button type="button" class="pt-otro" id="ptOtro">¿No sos vos? <b>Entrar con otro usuario</b></button>` : ''}
-        <div class="pt-entrar" id="ptEntrar" ${s ? 'hidden' : ''}>
-          <p class="pt-q">¿Cómo entrás?</p>
-          <div class="pt-roles" role="tablist">
-            <button type="button" data-rol="sup" class="on">Supervisora</button><button type="button" data-rol="rep">Repositor</button><button type="button" data-rol="gen">General</button>
-          </div>
-          <div class="pt-quien" id="ptQuien"></div>
-          <form class="pt-clave" id="ptClave" hidden autocomplete="off">
-            <label for="ptIn" id="ptLbl">Contraseña</label>
-            <div class="pt-fila"><input id="ptIn" type="password" inputmode="text" autocomplete="current-password" placeholder="••••"><button type="submit">Entrar</button></div>
-            <p class="pt-err" id="ptErr" hidden>Contraseña incorrecta. Probá de nuevo.</p>
-          </form>
-        </div>
-        <button type="button" class="pt-inst" id="ptInst" hidden>${ICO.inst}<span><b>Instalar la app</b><small>Queda en tu pantalla de inicio</small></span></button>
-        <p class="pt-pie">Trentino S.A. · Canal Mayorista</p>
+      <div class="po-cont">
+        <div class="po-arriba"><div class="po-logo"><img src="imagenes/logo-trentino.png" alt="Trentino S.A." /></div>
+          <a class="po-soporte" href="https://wa.me/${tel}?text=${encodeURIComponent('Hola ' + SOPORTE.nombre + ', tengo una duda con la app de Ruteo Mayorista TM2')}" target="_blank" rel="noopener"><span class="po-sop-i">${ICO.wa.replace('<svg ', '<svg width="17" height="17" ')}</span><span class="po-sop-t"><small>¿Dudas con la app?</small><b>Soporte</b></span></a></div>
+        <p class="po-app">Ruteo <span>TM2</span> <em>Canal Mayorista</em></p>
+        <h1 class="po-tit">¡${saludo()}${nom ? ', ' + esc(nom) : ''}!</h1>
+        <p class="po-fecha">Hoy es ${largo(HOY)}</p>
+        <button type="button" class="in-btn" id="ptInst" hidden><span class="in-bic">${ICO.inst.replace('<svg ', '<svg width="22" height="22" ')}</span><span class="in-btx"><b>Instalar la app</b><small>Con un toque, como cualquier app</small></span><span class="in-bir">›</span></button>
+        ${s ? `<button type="button" class="po-seguir" id="ptSeguir">${seguir}</button>
+        <button type="button" class="po-o po-otro" id="ptOtro">¿No sos vos? <b>Entrar con otro usuario</b></button>` : `<p class="po-o">¿Cómo querés entrar?</p>`}
+        <div class="po-opc" id="ptOpc" ${s ? 'hidden' : ''}></div>
+        <form class="po-clave" id="ptClave" hidden autocomplete="off">
+          <label for="ptIn" id="ptLbl">Contraseña</label>
+          <div class="po-clave-row"><input id="ptIn" type="password" autocomplete="off" enterkeyhint="go" /><button type="submit">Entrar</button></div>
+          <p class="po-err" id="ptErr" hidden>La contraseña no es correcta.</p>
+        </form>
+        <p class="po-pie">Trentino S.A. · Canal Mayorista TM2${ULT ? ' · marcaciones al ' + corto(ULT) : ''}</p>
       </div>`;
     document.body.appendChild(box);
-    let rol = 'sup', elegido = null;
-    const pintarQuien = () => {
-      $('ptClave').hidden = true; elegido = null;
-      if (rol === 'gen'){ elegido = 'GENERAL'; $('ptQuien').innerHTML = '<p class="pt-nota">Ves a las dos supervisoras y sus equipos.</p>'; mostrarClave('Contraseña general'); return; }
-      const lista = rol === 'sup' ? Object.entries(SUPERVISORAS).map(([k, v]) => ({k, n: v.nombre, s: v.zona})) : REPS.map(p => ({k: p.vc, n: p.nombre, s: p.vc + (p.zona ? ' · ' + p.zona : ''), c: p.color}));
-      $('ptQuien').innerHTML = `<div class="pt-lista ${rol}">${lista.map(x => `<button type="button" data-k="${x.k}"><span class="av" style="--c:${x.c || '#0F766E'}">${esc(iniciales(x.n))}</span><span><b>${esc(x.n)}</b><small>${esc(x.s)}</small></span></button>`).join('')}</div>`;
-      $('ptQuien').querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
-        $('ptQuien').querySelectorAll('[data-k]').forEach(x => x.classList.toggle('on', x === b));
-        elegido = b.dataset.k; mostrarClave('Contraseña de ' + b.querySelector('b').textContent.split(' ')[0]);
-      });
+    document.body.classList.add('fx-bloq');
+    requestAnimationFrame(() => box.classList.add('in'));
+    let rol = '', elegido = null;
+    const opc = $('ptOpc');
+    const roles = () => {
+      rol = ''; elegido = null; $('ptClave').hidden = true;
+      opc.innerHTML = `
+        <button type="button" class="po-btn" data-rol="rep"><span class="po-ic">${ICO_P.rep}</span><span><b>Soy repositor</b><small>Elegí tu nombre · ${REPS.length} repositores</small></span></button>
+        <button type="button" class="po-btn" data-rol="sup"><span class="po-ic">${ICO_P.sup}</span><span><b>Soy supervisora</b><small>Mi equipo de repositores</small></span></button>
+        <button type="button" class="po-btn" data-rol="gen"><span class="po-ic">${ICO_P.gen}</span><span><b>Vista general</b><small>Jefatura · las dos supervisoras</small></span></button>`;
+      opc.querySelectorAll('[data-rol]').forEach(b => b.onclick = () => elegirRol(b.dataset.rol));
     };
-    const mostrarClave = lbl => { $('ptLbl').textContent = lbl; $('ptErr').hidden = true; $('ptClave').hidden = false; $('ptIn').value = ''; setTimeout(() => { $('ptIn').focus(); $('ptClave').scrollIntoView({block: 'nearest', behavior: 'smooth'}); }, 80); };
-    box.querySelectorAll('[data-rol]').forEach(b => b.onclick = () => { rol = b.dataset.rol; box.querySelectorAll('[data-rol]').forEach(x => x.classList.toggle('on', x === b)); pintarQuien(); });
+    const persona = x => `<button type="button" class="po-btn" data-k="${x.k}"><span class="po-av" style="--c:${x.c || '#2E5BFF'}">${esc(iniciales(x.n))}</span><span><b>${esc(x.n)}</b><small>${esc(x.s)}</small></span></button>`;
+    const elegirRol = r => {
+      rol = r; elegido = null; $('ptClave').hidden = true;
+      if (r === 'gen'){ elegido = 'GENERAL'; pedirClave('Contraseña de la vista general'); return; }
+      const volver = `<button type="button" class="po-volver" id="ptVolver">${ICO_P.volver}Volver</button>`;
+      if (r === 'sup') opc.innerHTML = volver + `<p class="po-grupo">Elegí tu nombre</p>` + Object.entries(SUPERVISORAS).map(([k, v]) => persona({k, n: v.nombre, s: k + ' · ' + v.zona, c: '#0EA371'})).join('');
+      else opc.innerHTML = volver + Object.keys(SUPERVISORAS).concat(['']).map(sk => { const ps = REPS.filter(p => (p.sup || '') === sk); if (!ps.length) return ''; return `<p class="po-grupo">${sk ? 'Equipo de ' + esc(SUPERVISORAS[sk].nombre) : 'Otros'}</p>` + ps.map(p => persona({k: p.vc, n: p.nombre, s: p.vc + (p.zona ? ' · ' + p.zona : ''), c: p.color})).join(''); }).join('');
+      $('ptVolver').onclick = roles;
+      opc.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
+        opc.querySelectorAll('[data-k]').forEach(x => x.classList.toggle('on', x === b));
+        elegido = b.dataset.k; pedirClave('Contraseña de ' + b.querySelector('b').textContent.split(' ').slice(0, 2).join(' '));
+      });
+      box.scrollTo({top: opc.offsetTop - 20, behavior: 'smooth'});
+    };
+    const pedirClave = lbl => { $('ptLbl').textContent = lbl; $('ptErr').hidden = true; $('ptClave').hidden = false; $('ptIn').value = ''; setTimeout(() => { $('ptClave').scrollIntoView({block: 'center', behavior: 'smooth'}); $('ptIn').focus({preventScroll: true}); }, 80); };
     $('ptClave').onsubmit = e => {
       e.preventDefault(); if (!elegido) return;
       const g = rol === 'sup' ? SUPERVISORAS[elegido].clave : rol === 'rep' ? CLAVES_REPOSITOR[elegido] : CLAVE_GENERAL;
-      if (g && coincide($('ptIn').value, g)){ guardarSesion(rol === 'gen' ? 'gen' : rol, elegido); entrar(); }
+      if (g && coincide($('ptIn').value, g)){ guardarSesion(rol, elegido); entrar(); }
       else { $('ptErr').hidden = false; const f = $('ptClave'); f.classList.remove('tiembla'); void f.offsetWidth; f.classList.add('tiembla'); }
     };
     if ($('ptSeguir')) $('ptSeguir').onclick = entrar;
-    if ($('ptOtro')) $('ptOtro').onclick = () => { $('ptOtro').hidden = true; $('ptEntrar').hidden = false; pintarQuien(); };
-    if (!s) pintarQuien();
+    if ($('ptOtro')) $('ptOtro').onclick = () => { $('ptOtro').hidden = true; opc.hidden = false; roles(); };
+    roles(); if (s) opc.hidden = true;
     instalarBoton();
   }
   function entrar(){
     S = sesion(); if (!S) return;
-    const po = $('portada'); if (po){ po.classList.add('sale'); setTimeout(() => po.remove(), 380); }
+    const po = $('portada'); if (po){ po.classList.add('fuera'); setTimeout(() => po.remove(), 420); } document.body.classList.remove('fx-bloq'); window.scrollTo(0, 0);
     ui.dia = deIso(HOY).getDay() === 0 ? masDias(HOY, 1) : HOY; ui.sem = lunesDe(ULT || HOY); ui.mes = (ULT || HOY).slice(0, 7);
     pintar();
   }
@@ -209,19 +235,25 @@
   // ------------------------------------------------------------------
   //  App: encabezado + pestañas
   // ------------------------------------------------------------------
+  const XLS_I = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M9 13l4 5M13 13l-4 5"/></svg>';
   function pintar(){
     let app = $('app');
     if (!app){
       app = document.createElement('div'); app.id = 'app'; document.body.appendChild(app);
-      app.innerHTML = `<header class="cab" id="cab"></header><main id="main"></main>
-        <nav class="tabs" id="tabs">${[['hoy', 'Ruta', ICO.hoy], ['cump', 'Cumplimiento', ICO.cump], ['mapa', 'Mapa', ICO.mapa]].map(([k, t, i]) => `<button type="button" data-tab="${k}">${i}<span>${t}</span></button>`).join('')}</nav>`;
+      app.innerHTML = `<header class="top" id="cab"></header><main id="main"></main>
+        <nav class="tabbar" id="tabs" aria-label="Secciones">${[['hoy', 'Ruta', ICO.hoy], ['cump', 'Cumplimiento', ICO.cump], ['mapa', 'Mapa', ICO.mapa]].map(([k, t, i]) => `<button type="button" class="tabbar-btn" data-tab="${k}">${i.replace('<svg ', '<svg width="22" height="22" ')}<span>${t}</span></button>`).join('')}</nav>`;
       $('tabs').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { ui.tab = b.dataset.tab; window.scrollTo(0, 0); pintar(); });
     }
-    $('tabs').querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
-    const n = nombreSesion(S);
-    $('cab').innerHTML = `<div class="cab-in"><div><small>${S.rol === 'sup' ? 'Supervisora ' + S.id + ' · ' + esc(SUPERVISORAS[S.id].zona) : S.rol === 'rep' ? 'Repositor · ' + S.id : 'Canal Mayorista · TM2'}</small><h2>${saludo()}, ${esc(String(n).split(' ')[0])}</h2></div>
-      <button type="button" class="cab-av" id="cabAv" aria-label="Salir"><span class="av" style="--c:${S.rol === 'rep' ? (REP.get(S.id) || {}).color : '#0F766E'}">${esc(iniciales(n))}</span></button></div>`;
-    $('cabAv').onclick = () => { if (confirmarSalir()) salir(); };
+    $('tabs').querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === ui.tab));
+    const n = nombreSesion(S), d = deIso(HOY);
+    const puedeXls = S.rol === 'sup' || S.rol === 'gen';
+    $('cab').innerHTML = `<div class="brand-top"><div class="logo-chip"><img src="imagenes/logo-trentino.png" alt="Trentino S.A." /></div>
+        <div class="top-actions"><button type="button" class="cambiar-btn" id="cabSalir">Salir</button><div class="today-badge">${DIA_L[d.getDay()].replace(/^./, c => c.toUpperCase())}, ${d.getDate()} ${MES[d.getMonth()].slice(0, 3)}.</div></div></div>
+      <div class="title-row"><h1>Hola, ${esc(String(n).split(' ')[0])}${S.rol === 'gen' ? '' : ` <span>${esc(S.id)}</span>`}</h1>
+        <p class="credit">${S.rol === 'sup' ? 'Supervisora · ' + esc(SUPERVISORAS[S.id].zona) + ' · ' + visibles().length + ' repositores' : S.rol === 'rep' ? 'Repositor · Canal Mayorista TM2' : 'Canal Mayorista TM2 · las dos supervisoras'}</p></div>
+      ${puedeXls && window.Ficha && Ficha.excelEquipo ? `<button type="button" class="top-xls" id="cabXls">${XLS_I}<span><b>Descargar sugerido de ingreso</b><small>Excel con el sugerido de cada cliente de ${S.rol === 'sup' ? 'tu equipo' : 'todo el canal'}</small></span></button>` : ''}`;
+    $('cabSalir').onclick = () => { if (confirmarSalir()) salir(); };
+    if ($('cabXls')) $('cabXls').onclick = () => { if (!Ficha.excelEquipo(visibles(), S.rol === 'sup' ? SUPERVISORAS[S.id].nombre : 'TM2')) alert('Falta subir el Excel de Marcas Foco o el de ventas.'); };
     const main = $('main');
     main.className = 'vista-' + ui.tab;
     if (ui.tab === 'hoy') vistaHoy(main); else if (ui.tab === 'cump') vistaCump(main); else vistaMapa(main);
@@ -235,6 +267,14 @@
     const r = tam / 2 - 4, c = 2 * Math.PI * r, v = p == null ? 0 : Math.max(0, Math.min(100, p));
     return `<svg class="anillo ${tono(p)}" width="${tam}" height="${tam}" viewBox="0 0 ${tam} ${tam}"><circle cx="${tam / 2}" cy="${tam / 2}" r="${r}" class="a-f"/><circle cx="${tam / 2}" cy="${tam / 2}" r="${r}" class="a-v" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - v / 100)}" transform="rotate(-90 ${tam / 2} ${tam / 2})"/><text x="50%" y="54%" text-anchor="middle" dominant-baseline="middle">${p == null ? '–' : p + '%'}</text></svg>`;
   }
+  // resumen de un día para el selector de fechas: "3/3" con color, o "—" si todavía no hay marcaciones
+  function resDia(reps, f){
+    let prog = 0, hechas = 0;
+    reps.forEach(p => programados(p, f).forEach(c => { prog++; if (estado(p, c, f).ok) hechas++; }));
+    if (!prog) return {t: 'libre', txt: 'Libre'};
+    if (!(ULT && f <= ULT)) return {t: 'pend', txt: prog + (prog === 1 ? ' visita' : ' visitas')};
+    return {t: tono(Math.round(hechas / prog * 100)), txt: hechas + '/' + prog};
+  }
   function vistaHoy(main){
     const reps = visibles(), sem = lunesDe(ui.dia);
     const dias = [0, 1, 2, 3, 4, 5].map(i => masDias(sem, i));
@@ -243,11 +283,15 @@
     const cargado = ULT && ui.dia <= ULT, pct = cargado && prog ? Math.round(hechas / prog * 100) : null;
     const yo = S.rol === 'rep';
     main.innerHTML = `
-      <div class="sem">
-        <button type="button" class="sem-fl" data-sem="-7" aria-label="Semana anterior">${ICO.chev}</button>
-        <div class="sem-dias">${dias.map(f => { const d = deIso(f); return `<button type="button" data-dia="${f}" class="${f === ui.dia ? 'on' : ''} ${f === HOY ? 'hoy' : ''} ${ULT && f <= ULT ? 'carg' : ''}"><small>${DIA_C[d.getDay()]}</small><b>${d.getDate()}</b><i></i></button>`; }).join('')}</div>
-        <button type="button" class="sem-fl der" data-sem="7" aria-label="Semana siguiente">${ICO.chev}</button>
-      </div>
+      <section class="dias">
+        <div class="dias-cab">
+          <button type="button" class="dias-fl" data-sem="-7" aria-label="Semana anterior">${ICO.chev}</button>
+          <div><small>Elegí el día de la ruta</small><b>Semana del ${deIso(sem).getDate()}/${deIso(sem).getMonth() + 1} al ${deIso(masDias(sem, 5)).getDate()}/${deIso(masDias(sem, 5)).getMonth() + 1}</b></div>
+          <button type="button" class="dias-fl der" data-sem="7" aria-label="Semana siguiente">${ICO.chev}</button>
+        </div>
+        <div class="dias-fila">${dias.map(f => { const d = deIso(f), r = resDia(reps, f); return `<button type="button" data-dia="${f}" class="dia ${f === ui.dia ? 'on' : ''} ${r.t}">${f === HOY ? '<span class="dia-hoy">Hoy</span>' : ''}<small>${DIA_C[d.getDay()]}</small><b>${d.getDate()}</b><em>${r.txt}</em></button>`; }).join('')}</div>
+        <p class="dias-ley"><span><i class="bien"></i>Cumplió</span><span><i class="medio"></i>Regular</span><span><i class="mal"></i>Faltaron visitas</span><span><i class="pend"></i>Sin marcaciones aún</span></p>
+      </section>
       <section class="res ${cargado ? tono(pct) : 'pend'}">
         <div class="res-tx"><small>${ui.dia === HOY ? 'Hoy · ' + largo(ui.dia) : ui.dia === masDias(HOY, -1) ? 'Ayer · ' + largo(ui.dia) : 'Ruta del ' + largo(ui.dia)}</small>
           <b>${prog ? (cargado ? `${hechas} de ${prog} visitas marcadas` : `${prog} ${prog === 1 ? 'visita programada' : 'visitas programadas'}`) : 'Sin ruta este día'}</b>
@@ -258,6 +302,7 @@
       <div class="reps">${reps.map(p => tarjetaRep(p, yo)).join('') || '<p class="vacio">No hay repositores para mostrar.</p>'}</div>`;
     main.querySelectorAll('[data-dia]').forEach(b => b.onclick = () => { ui.dia = b.dataset.dia; pintar(); });
     main.querySelectorAll('[data-sem]').forEach(b => b.onclick = () => { ui.dia = masDias(ui.dia, +b.dataset.sem); pintar(); });
+    main.querySelectorAll('[data-ficha]').forEach(b => b.onclick = () => { const [vc, i] = b.dataset.ficha.split('|'); const p = REP.get(vc); if (window.Ficha) Ficha.abrir(p, p.cl[+i], {sup: S.rol !== 'rep'}); });
     main.querySelectorAll('[data-rep]').forEach(b => b.onclick = () => { const k = b.dataset.rep; ui.abiertos.has(k) ? ui.abiertos.delete(k) : ui.abiertos.add(k); b.closest('.rep').classList.toggle('abierto'); });
   }
   function tarjetaRep(p, yo){
@@ -271,7 +316,7 @@
       const st = e.ok ? `<span class="st ok">${ICO.ok}${hora(e.v.e)}${e.v.s != null ? ' → ' + hora(e.v.s) : ''}</span>` : e.pend ? `<span class="st pend">${ICO.reloj}Pendiente</span>` : `<span class="st no">${ICO.x}Sin marcación</span>`;
       const dur = e.ok && e.v.e != null && e.v.s != null && e.v.s > e.v.e ? `<small class="dur">${hm(e.v.s - e.v.e)} en el local</small>` : '';
       const ir = c.gps ? `<a class="ir" href="https://www.google.com/maps/dir/?api=1&destination=${c.gps[0]},${c.gps[1]}" target="_blank" rel="noopener" aria-label="Cómo llegar">${ICO.ir}</a>` : '';
-      return `<li class="${e.ok ? 'ok' : e.pend ? 'pend' : 'no'}"><div class="cl-tx"><b>${esc(c.nombre)}</b><small>${esc(c.ciudad)}</small>${dur}</div>${st}${ir}</li>`;
+      return `<li class="${e.ok ? 'ok' : e.pend ? 'pend' : 'no'}"><button type="button" class="cl-tx" data-ficha="${p.vc}|${p.cl.indexOf(c)}"><b>${esc(c.nombre)}</b><small>${esc(c.ciudad)}</small>${dur}<em class="cl-fi">★ Ficha del cliente</em></button>${st}${ir}</li>`;
     }).join('');
     const ext = extra.map(v => `<li class="fuera"><div class="cl-tx"><b>${esc(v.nombre)}</b><small>Fuera de ruta</small></div><span class="st ok">${ICO.ok}${hora(v.e)}${v.s != null ? ' → ' + hora(v.s) : ''}</span></li>`).join('');
     const quien = [...new Set([...dm.values()].flatMap(v => [...v.quien]))].filter(q => q && q !== p.nombre);
@@ -399,7 +444,7 @@
     const carga = $('carga');
     try {
       const datos = await Datos.cargar(p => { const b = $('cargaBar'); if (b) b.style.width = Math.round(10 + p * 85) + '%'; });
-      armar(datos);
+      armar(datos); if (window.Ficha) Ficha.iniciar(datos);
     } catch (e){
       console.error(e);
       carga.innerHTML = `<div class="carga-err"><b>No se pudieron cargar los datos</b><small>${esc(e.message)}</small><button type="button" onclick="location.reload()">Reintentar</button></div>`;
