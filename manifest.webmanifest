@@ -1,0 +1,14 @@
+{
+  "name": "Ruteo Mayorista TM2 · Trentino",
+  "short_name": "Mayorista TM2",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0B5C55",
+  "theme_color": "#0B5C55",
+  "lang": "es",
+  "icons": [
+    {"src": "imagenes/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+    {"src": "imagenes/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}
