@@ -379,7 +379,7 @@
     cargarLeaflet().then(() => {
       if (mapa){ mapa.remove(); mapa = null; }
       mapa = L.map('mapa', {zoomControl: false, attributionControl: true}).setView([-25.34, -57.5], 11);
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {maxZoom: 19, attribution: '© OpenStreetMap · CARTO'}).addTo(mapa);
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {maxZoom: 19, attribution: 'Mapa © Esri'}).addTo(mapa);
       L.control.zoom({position: 'bottomright'}).addTo(mapa);
       const pts = [];
       reps.forEach(p => p.cl.forEach(c => {
