@@ -42,3 +42,8 @@ const HORA_ENTRADA = "08:00";
 
 // Soporte (WhatsApp en la portada)
 const SOPORTE = {nombre: "Mariza", telefono: "0974655445"};
+
+// Fotos de marcas y productos (misma carpeta de Drive que usa Ruteo TR1)
+const FOTOS_URL = "https://script.google.com/macros/s/AKfycbwD4J2ho6VOFvZ2TAgkJYiM4ZZIusm7xXcmj3kJNp_JWjVHCNnj3ERJ5mTDxL7HAmxLPw/exec";
+const FOTOS_CLAVE = "trentino-fotos-2026";
+const MARCAS_CARPETA = "1mGNL79KR9Mpu_MEDXRj5Dtx6xCuQIAZG";
