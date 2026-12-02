@@ -49,10 +49,27 @@
   }
 
   // ---- lectura de un Excel: filas como listas, y la fila de títulos ----
+  // filas de una hoja como listas, desde la fila de títulos (la primera con 3 o más textos)
+  function filasDe(ws, req){
+    const filas = XLSX.utils.sheet_to_json(ws, {header: 1, raw: true, defval: null});
+    for (let i = 0; i < Math.min(15, filas.length); i++){
+      const t = (filas[i] || []).map(norm);
+      if (req ? req.every(q => t.some(x => x === q || x.startsWith(q))) : t.filter(Boolean).length >= 3) return {tit: t, filas: filas.slice(i + 1).filter(x => x && x.some(v => v != null && v !== '')), arriba: filas.slice(0, i)};
+    }
+    return {tit: [], filas: [], arriba: []};
+  }
   async function hoja(f){
     const r = await fetch('datos/' + encodeURIComponent(f.name), {cache: 'force-cache'});
     if (!r.ok) throw new Error('No se pudo bajar ' + f.name);
-    const wb = XLSX.read(new Uint8Array(await r.arrayBuffer()), {type: 'array'});
+    const buf = new Uint8Array(await r.arrayBuffer());
+    // Excel de marcas foco (varias hojas): se leen solo las hojas que usa la app
+    const nombres = XLSX.read(buf, {type: 'array', bookSheets: true}).SheetNames || [];
+    const hSug = nombres.find(n => /sugerido/i.test(n)), hDir = nombres.find(n => /direccionamiento/i.test(n));
+    if (hSug && hDir){
+      const wb = XLSX.read(buf, {type: 'array', sheets: [hSug, hDir]});
+      return {tit: ['marcasfoco'], mf: {sug: filasDe(wb.Sheets[hSug], ['cod_articulo']), dir: filasDe(wb.Sheets[hDir], ['marcas / categorias'])}};
+    }
+    const wb = XLSX.read(buf, {type: 'array'});
     const ws = wb.Sheets[wb.SheetNames[0]];
     const filas = XLSX.utils.sheet_to_json(ws, {header: 1, raw: true, defval: null});
     for (let i = 0; i < Math.min(15, filas.length); i++){
@@ -63,6 +80,8 @@
   }
   const col = (tit, ...nombres) => { for (const n of nombres){ const i = tit.findIndex(t => t === n || t.startsWith(n)); if (i >= 0) return i; } return -1; };
   function tipo(tit){
+    if (tit[0] === 'marcasfoco') return 'marcasfoco';
+    if (col(tit, 'articulo c/ referencia', 'articulo') >= 0 && col(tit, 'ventas') >= 0 && col(tit, 'subcliente') >= 0) return 'ventas';
     if (col(tit, 'latitud') >= 0 && col(tit, 'longitud') >= 0) return 'gps';
     if (col(tit, 'cartera') >= 0 && col(tit, 'subcliente') >= 0 && col(tit, 'date', 'fecha') >= 0 && col(tit, 'tipo') >= 0) return 'marcaciones';
     if (col(tit, 'vendedor') >= 0 && col(tit, 'desc visita') >= 0 && col(tit, 'subcliente') >= 0) return 'ruteo';
@@ -133,6 +152,46 @@
     return out;
   }
 
+  // ---- Marcas foco (Excel "Marcas Focos - Sugerido - Direccionamiento"): canal MAYORISTAS ----
+  function leerMarcasFoco(mf){
+    // Sugerido: columnas del bloque "MODERNO MAYORISTAS" (segmento 1 y 2: pedido por check out y góndola)
+    const S = mf.sug, t = S.tit, arriba = S.arriba || [];
+    let iMay = -1; arriba.forEach(f => (f || []).forEach((v, i) => { if (iMay < 0 && /mayorista/i.test(String(v || ''))) iMay = i; }));
+    const iM = col(t, 'marca'), iC = col(t, 'categoria'), iA = col(t, 'cod_articulo'), iB = col(t, 'cod_barra'), iD = col(t, 'desc_articulo'), iR = col(t, 'referencia');
+    const num = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
+    const sug = [];
+    S.filas.forEach(f => {
+      const cod = String(f[iA] == null ? '' : f[iA]).trim(); if (!/^\d+$/.test(cod)) return;
+      const q = iMay >= 0 ? [num(f[iMay]), num(f[iMay + 1]), num(f[iMay + 2]), num(f[iMay + 3])] : [0, 0, 0, 0];
+      sug.push({marca: String(f[iM] || '').replace(/^\d+\s*-\s*/, '').trim(), cat: String(f[iC] || '').replace(/^\d+\s*-\s*/, '').trim(), cod, barra: String(f[iB] || ''), desc: String(f[iD] || '').trim(), ref: String(f[iR] || '').trim(), seg: {1: {co: q[0], g: q[1]}, 2: {co: q[2], g: q[3]}}});
+    });
+    // Direccionamiento: marca (fila sin datos) y sus categorías con ubicación, participación, criterio y espacio extra
+    const T = mf.dir.tit, iN = col(T, 'marcas / categorias'), iU = col(T, 'ubicacion'), iP = col(T, 'participacion'), iK = col(T, 'criterio'), iE = col(T, 'espacio extra');
+    const dir = []; let marca = '';
+    mf.dir.filas.forEach(f => {
+      const n = String(f[iN] || '').trim(); if (!n) return;
+      const u = String(f[iU] || '').trim();
+      if (!u){ if (!/^(menoyo aderezos)$/i.test(n)) marca = n; return; }
+      dir.push({marca, cat: n, ubic: u, part: String(f[iP] || '').trim(), crit: String(f[iK] || '').trim(), extra: String(f[iE] || '').trim()});
+    });
+    return {sug, dir};
+  }
+  // ---- Ventas por cliente y artículo (para saber qué marcas y artículos ya compra) ----
+  const MESES_V = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+  function leerVentas(h){
+    const t = h.tit, iS = col(t, 'subcliente'), iA = col(t, 'articulo c/ referencia', 'articulo'), iY = col(t, 'ano', 'año'), iM = col(t, 'desc_mes', 'mes'), iV = col(t, 'ventas'), iP = col(t, 'pm');
+    const porCli = new Map(); let ult = '';
+    h.filas.forEach(f => {
+      const y = parseInt(f[iY]), m = MESES_V.indexOf(norm(f[iM]).replace('setiembre', 'septiembre')); if (!y || m < 0) return;
+      const ym = y + '-' + String(m + 1).padStart(2, '0'); if (ym > ult) ult = ym;
+      const cl = claves(f[iS]), cod = (String(f[iA] || '').match(/^\s*(\d+)/) || [])[1]; if (!cod) return;
+      const k = cl.k[0]; if (!porCli.has(k)) porCli.set(k, {k: cl.k, pm: String(f[iP] || ''), art: new Map()});
+      const c = porCli.get(k), v = parseFloat(f[iV]) || 0;
+      if (v > 0) c.art.set(cod, (c.art.get(cod) || '') > ym ? c.art.get(cod) : ym);
+    });
+    return {porCli: [...porCli.values()], ult};
+  }
+
   // ---- todo junto ----
   let cache = null;
   async function cargar(progreso){
@@ -163,7 +222,9 @@
         meses.forEach((rs, m) => { const max = rs.reduce((a, r) => r.f > a ? r.f : a, ''); const ya = porMes.get(m); if (!ya || max > ya.max || (max === ya.max && rs.length > ya.rs.length)) porMes.set(m, {max, rs, de: x.f.name}); });
       });
       const marcas = [...porMes.values()].reduce((a, v) => a.concat(v.rs), []);
-      return {ruteo, gps, marcas, archivos: {ruteo: rx && rx.f.name, gps: gx && gx.f.name, marcas: [...porMes.entries()].map(([m, v]) => m + ': ' + v.de)}};
+      const mfx = leidos.filter(x => x.t === 'marcasfoco').pop(), vx = await masNuevo('ventas');
+      const marcasFoco = mfx ? leerMarcasFoco(mfx.h.mf) : null, ventas = vx ? leerVentas(vx.h) : null;
+      return {ruteo, gps, marcas, marcasFoco, ventas, archivos: {ruteo: rx && rx.f.name, gps: gx && gx.f.name, marcas: [...porMes.entries()].map(([m, v]) => m + ': ' + v.de), marcasFoco: mfx && mfx.f.name, ventas: vx && vx.f.name}};
     })();
     cache.catch(() => { cache = null; });
     return cache;
