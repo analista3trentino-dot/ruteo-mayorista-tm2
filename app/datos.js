@@ -162,8 +162,9 @@
     const sug = [];
     S.filas.forEach(f => {
       const cod = String(f[iA] == null ? '' : f[iA]).trim(); if (!/^\d+$/.test(cod)) return;
-      const q = iMay >= 0 ? [num(f[iMay]), num(f[iMay + 1]), num(f[iMay + 2]), num(f[iMay + 3])] : [0, 0, 0, 0];
-      sug.push({marca: String(f[iM] || '').replace(/^\d+\s*-\s*/, '').trim(), cat: String(f[iC] || '').replace(/^\d+\s*-\s*/, '').trim(), cod, barra: String(f[iB] || ''), desc: String(f[iD] || '').trim(), ref: String(f[iR] || '').trim(), seg: {1: {co: q[0], g: q[1]}, 2: {co: q[2], g: q[3]}}});
+      const crudo = iMay >= 0 ? [0, 1, 2, 3].map(j => { const v = f[iMay + j]; return v === '' || v == null ? '' : isFinite(parseFloat(v)) ? parseFloat(v) : v; }) : ['', '', '', ''];
+      const q = crudo.map(num);
+      sug.push({orig: [f[iM], f[iC], f[iA], f[iB], f[iD], f[iR]].map(v => v == null ? '' : v).concat(crudo), marca: String(f[iM] || '').replace(/^\d+\s*-\s*/, '').trim(), cat: String(f[iC] || '').replace(/^\d+\s*-\s*/, '').trim(), cod, barra: String(f[iB] || ''), desc: String(f[iD] || '').trim(), ref: String(f[iR] || '').trim(), seg: {1: {co: q[0], g: q[1]}, 2: {co: q[2], g: q[3]}}});
     });
     // Direccionamiento: marca (fila sin datos) y sus categorías con ubicación, participación, criterio y espacio extra
     const T = mf.dir.tit, iN = col(T, 'marcas / categorias'), iU = col(T, 'ubicacion'), iP = col(T, 'participacion'), iK = col(T, 'criterio'), iE = col(T, 'espacio extra');
