@@ -70,7 +70,10 @@
     // Ingreso: sugerido de las marcas que todavía no compra (por marca)
     const gi = new Map(); mf.sug.filter(a => !marcasCompra.has(a.marca) && hay(a)).forEach(a => { if (!gi.has(a.marca)) gi.set(a.marca, {id: 'i' + gi.size, marca: a.marca, nom: a.marca, skus: []}); gi.get(a.marca).skus.push(a); });
     const ing = [...gi.values()];
-    return {seg, pm: v ? v.pm : '', compra, amp, rep, ing, ult};
+    // Stock en el punto de venta: productos de las marcas foco que el cliente ya compra (por marca)
+    const gs = new Map(); mf.sug.filter(a => compra.has(a.cod)).forEach(a => { if (!gs.has(a.marca)) gs.set(a.marca, {id: 's' + gs.size, marca: a.marca, nom: tit(a.marca), skus: []}); gs.get(a.marca).skus.push(a); });
+    const stk = [...gs.values()];
+    return {seg, pm: v ? v.pm : '', compra, amp, rep, ing, stk, ult};
   }
 
   // ------ script de Google (el mismo de TR1): fotos en Drive, fichas en planilla e IA ------
@@ -116,6 +119,52 @@
       ${ia.sugerencia ? `<div class="tf-ia-sug">💡 ${esc(ia.sugerencia)}</div>` : ''}
       <div class="tf-ia-nota">${ia.solo ? 'La IA revisó la foto contra el criterio de exhibición.' : 'La IA comparó las dos fotos.'} Revisalo antes de enviar.</div></div>`;
   }
+  // ------ hora límite para enviar (repositores) ------
+  const LIMITE = typeof HORA_LIMITE_FICHA !== 'undefined' ? String(HORA_LIMITE_FICHA) : '18:00';
+  const cerrada = () => { if (!F || F.sup) return false; const [h, m] = LIMITE.split(':').map(Number), d = new Date(); return d.getHours() * 60 + d.getMinutes() >= h * 60 + (m || 0); };
+  // ------ fecha guardada adentro de la foto (EXIF de las fotos JPG de la cámara) ------
+  function fechaExif(buf){
+    try {
+      const v = new DataView(buf); if (v.byteLength < 12 || v.getUint16(0) !== 0xFFD8) return null;
+      let o = 2;
+      while (o + 4 < v.byteLength){
+        const m = v.getUint16(o), len = v.getUint16(o + 2); if ((m & 0xFF00) !== 0xFF00 || m === 0xFFDA) return null;
+        if (m === 0xFFE1 && v.getUint32(o + 4) === 0x45786966){
+          const t = o + 10, le = v.getUint16(t) === 0x4949, u16 = x => v.getUint16(x, le), u32 = x => v.getUint32(x, le);
+          const ifd = (x, quiero) => { const r = {}, n = u16(x); for (let i = 0; i < n; i++){ const e = x + 2 + i * 12, tag = u16(e); if (quiero.includes(tag)) r[tag] = {n: u32(e + 4), val: e + 8}; } return r; };
+          const txt = e => { const off = e.n > 4 ? t + u32(e.val) : e.val; let z = ''; for (let i = 0; i < e.n - 1 && off + i < v.byteLength; i++) z += String.fromCharCode(v.getUint8(off + i)); return z; };
+          const i0 = ifd(t + u32(t + 4), [0x8769, 0x0132]); let z = '';
+          if (i0[0x8769]){ const ex = ifd(t + u32(i0[0x8769].val), [0x9003, 0x9004]); z = ex[0x9003] ? txt(ex[0x9003]) : ex[0x9004] ? txt(ex[0x9004]) : ''; }
+          if (!z && i0[0x0132]) z = txt(i0[0x0132]);
+          const k = z.match(/(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2})/); return k ? new Date(+k[1], +k[2] - 1, +k[3], +k[4], +k[5]) : null;
+        }
+        o += 2 + len;
+      }
+    } catch(e){}
+    return null;
+  }
+  // ------ "huella" de la foto para detectar fotos repetidas ------
+  function huella(img){
+    const c = document.createElement('canvas'); c.width = 9; c.height = 8; const x = c.getContext('2d'); x.drawImage(img, 0, 0, 9, 8);
+    const d = x.getImageData(0, 0, 9, 8).data, g = i => d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11; let bits = '';
+    for (let y = 0; y < 8; y++) for (let k = 0; k < 8; k++) bits += g(y * 9 + k) > g(y * 9 + k + 1) ? '1' : '0';
+    let h = ''; for (let i = 0; i < 64; i += 4) h += parseInt(bits.slice(i, i + 4), 2).toString(16); return h;
+  }
+  const distancia = (a, b) => { if (!a || !b || a.length !== b.length) return 99; let n = 0; for (let i = 0; i < a.length; i++){ let v = parseInt(a[i], 16) ^ parseInt(b[i], 16); while (v){ n += v & 1; v >>= 1; } } return n; };
+  function repetida(h, id){
+    const hoyS = hoy();
+    for (const [k, q] of Object.entries(F.r.rep)) if (k !== id && q.hash && distancia(q.hash, h) <= 5) return 'otra categoría de esta ficha';
+    const r = PREV.find(x => x['Hash foto'] && distancia(x['Hash foto'], h) <= 5 && x['Fecha'] < hoyS);
+    return r ? 'la foto del ' + fechaC(r['Fecha']) + (r['Cliente'] && r['Subcliente'] !== F.c.sub ? ' (' + r['Cliente'] + ')' : '') : '';
+  }
+  const CONTROL = {hoy: ['🟢', 'Foto de hoy', 'bien'], 'sin fecha': ['🟡', 'Foto sin fecha (puede haber pasado por WhatsApp)', 'ojo'], repetida: ['🔴', 'Foto repetida', 'mal']};
+  const controlHtml = q => { if (!q.control) return ''; const c = CONTROL[q.control] || CONTROL['sin fecha']; return `<div class="tf-ctl ${c[2]}">${c[0]} ${c[1]}${q.control === 'hoy' && q.fechaFoto ? ' · sacada a las ' + esc(q.fechaFoto.slice(11, 16)) : ''}${q.control === 'repetida' && q.igualA ? ': igual a ' + esc(q.igualA) : ''}</div>`; };
+  // stock anterior de un producto en este cliente
+  function stockAnt(cod){
+    let m = null; const hoyS = hoy();
+    PREV.forEach(r => { if (r['Acción'] !== 'Stock' || r['Subcliente'] !== F.c.sub || String(r['Cód. artículo']) !== String(cod) || r['Fecha'] >= hoyS || r['Stock PDV'] === '' || r['Stock PDV'] == null || r['Stock PDV'] === 'undefined') return; if (!m || r['Fecha'] > m.fecha) m = {fecha: r['Fecha'], v: +r['Stock PDV']}; });
+    return m;
+  }
   const iaTexto = ia => ia && !ia.cargando && !ia.error ? JSON.stringify({v: ia.veredicto, t: ia.titulo || '', a: ia.caras_antes, n: ia.caras_ahora, p: (ia.puntos || []).slice(0, 4).map(x => [x.tipo, x.texto]), s: ia.sugerencia || ''}) : '';
   async function analizar(id){
     const f = F; if (!f) return;
@@ -141,7 +190,7 @@
   let F = null;   // ficha abierta {p, c, A, r, tab, abierto, sup}
   function abrir(p, c, opc){
     const A = datosCliente(c);
-    const r = leer(c); r.rep = r.rep || {}; r.amp = r.amp || {}; r.ing = r.ing || {};
+    const r = leer(c); r.rep = r.rep || {}; r.amp = r.amp || {}; r.ing = r.ing || {}; r.stk = r.stk || {};
     F = {p, c, A, r, tab: 'amp', abierto: '', sup: !!(opc && opc.sup), cargadoPor: (opc && opc.quien) || ''};
     if (A && !F.sup) A.ing = [];   // el ingreso (sugerido) es solo para las supervisoras
     if (A && !A.amp.length) F.tab = A.rep.length || !F.sup ? 'rep' : 'ing';
@@ -157,14 +206,15 @@
     </div>`;
     pintarTabs(); pintarCuerpo(); pintarPie();
     document.body.classList.add('fx-bloq');
-    PREV = []; const f0 = F; historial({repositor: p.vc}).then(fs => { PREV = fs; if (F === f0 && F.tab === 'rep') pintarCuerpo(); });
+    PREV = []; const f0 = F; historial({repositor: p.vc}).then(fs => { PREV = fs; if (F === f0 && (F.tab === 'rep' || F.tab === 'stk')) pintarCuerpo(); });
   }
   function cerrar(){ const b = $('tfCapa'); if (b) b.innerHTML = ''; F = null; document.body.classList.remove('fx-bloq'); }
 
   const listoRep = q => !!(q && q.foto && q.ubic && q.part && (q.ubic === 'si' && q.part === 'si' || (q.tenemos !== undefined && q.tenemos !== '' && q.faltan !== undefined && q.faltan !== '')));
   function cuenta(){
     const r = F.r, rep = Object.values(r.rep).filter(x => x.ok).length;
-    return {n: Object.values(r.amp).filter(x => x.v).length + Object.values(r.ing).filter(x => x.v).length + rep, rep};
+    const stk = Object.values(r.stk || {}).filter(v => v !== '' && v != null).length;
+    return {n: Object.values(r.amp).filter(x => x.v).length + Object.values(r.ing).filter(x => x.v).length + rep + stk, rep, stk};
   }
   function anillo(p){
     const R = 24, C = 2 * Math.PI * R;
@@ -173,30 +223,32 @@
   function pintarTabs(){
     const A = F.A; if (!A){ $('tfTabs').innerHTML = ''; return; }
     const nAmp = A.amp.reduce((t, x) => t + x.falta.length, 0), repOk = A.rep.filter(x => (F.r.rep[x.id] || {}).ok).length;
-    const TABS = [['amp', 'Ampliación', A.amp.length + ' categ. · ' + nAmp + ' prod.', 'var(--acento)'], ['rep', 'Reposición', repOk + ' de ' + A.rep.length + ' con foto', 'var(--esmeralda)'], ['ing', 'Ingreso', A.ing.length + ' marcas', 'var(--oro)']].filter(t => t[0] !== 'ing' || F.sup);
+    const TABS = [['amp', 'Ampliación', A.amp.length + ' categ. · ' + nAmp + ' prod.', 'var(--acento)'], ['rep', 'Reposición', repOk + ' de ' + A.rep.length + ' con foto', 'var(--esmeralda)'], ['stk', 'Stock PDV', cuenta().stk + ' de ' + A.stk.reduce((t, x) => t + x.skus.length, 0) + ' cargados', '#7C5CFF'], ['ing', 'Ingreso', A.ing.length + ' marcas', 'var(--oro)']].filter(t => t[0] !== 'ing' || F.sup);
     $('tfTabs').innerHTML = TABS.map(t => `<button type="button" role="tab" data-tab="${t[0]}" aria-selected="${F.tab === t[0]}" style="--c:${t[3]}">${t[1]}<small>${t[2]}</small></button>`).join('');
-    const tot = A.rep.length + A.amp.reduce((t, x) => t + x.falta.length, 0) + A.ing.reduce((t, x) => t + x.skus.length, 0);
+    const tot = A.rep.length + A.amp.reduce((t, x) => t + x.falta.length, 0) + A.ing.reduce((t, x) => t + x.skus.length, 0) + A.stk.reduce((t, x) => t + x.skus.length, 0);
     $('tfAnillo').innerHTML = anillo(tot ? Math.round(cuenta().n / tot * 100) : 0);
   }
-  const lista = () => F.tab === 'amp' ? F.A.amp : F.tab === 'rep' ? F.A.rep : F.A.ing;
-  const secHtml = x => F.tab === 'amp' ? secAmp(x) : F.tab === 'rep' ? secRep(x) : secIng(x);
+  const lista = () => F.tab === 'amp' ? F.A.amp : F.tab === 'rep' ? F.A.rep : F.tab === 'stk' ? F.A.stk : F.A.ing;
+  const secHtml = x => F.tab === 'amp' ? secAmp(x) : F.tab === 'rep' ? secRep(x) : F.tab === 'stk' ? secStk(x) : secIng(x);
   function pintarCuerpo(){
     const A = F.A;
     if (!A){ $('tfCuerpo').innerHTML = '<div class="tf-aviso">Falta subir el Excel de <b>Marcas Foco · Sugerido · Direccionamiento</b> a la carpeta datos.</div>'; return; }
     const INTRO = {amp: 'Marcas que el cliente ya compra pero le faltan productos del surtido sugerido para mayoristas. Ofrecé los que faltan y marcá si se ofreció.',
       rep: 'Para cada marca que el cliente ya trabaja: <b>foto de la góndola</b> y dos preguntas. Si alguna es <b>No</b>, anotá cuántas caras tenemos y cuántas faltan.',
+      stk: 'Contá cuántas unidades hay de cada producto <b>en el local</b> (góndola y depósito). Al lado ves lo que había la vez anterior.',
       ing: `Marcas foco que este cliente todavía no compra. Cada producto trae la cantidad sugerida para un <b>mayorista ${A.seg}</b>: góndola y check out.`};
-    const VACIO = {amp: '<b>Sin ampliación pendiente.</b> En las marcas que ya compra tiene todo el surtido.', rep: '<b>Todavía no compra marcas foco.</b> La reposición aparece cuando el cliente ya compra la marca.', ing: '<b>¡Excelente!</b> Ya compra todas las marcas foco.'};
+    const VACIO = {amp: '<b>Sin ampliación pendiente.</b> En las marcas que ya compra tiene todo el surtido.', rep: '<b>Todavía no compra marcas foco.</b> La reposición aparece cuando el cliente ya compra la marca.', stk: '<b>Todavía no compra marcas foco.</b> El stock se carga de los productos que el cliente ya compra.', ing: '<b>¡Excelente!</b> Ya compra todas las marcas foco.'};
     const xs = lista();
     const bajar = F.tab === 'ing' && F.sup ? `<button type="button" class="tf-btn sec tf-xls" data-xls>${XLS}Descargar sugerido Mayoristas (Excel)</button>` : '';
-    $('tfCuerpo').innerHTML = (xs.length ? `<p class="tf-intro">${INTRO[F.tab]}</p>` + bajar + xs.map(secHtml).join('') : bajar + `<div class="tf-aviso">${VACIO[F.tab]}</div>`);
+    const lim = F.sup ? '' : cerrada() ? `<div class="tf-limite cerr">⏰ Ya pasaron las ${LIMITE}: la ficha de hoy está cerrada.</div>` : `<div class="tf-limite">⏰ Tenés hasta las <b>${LIMITE}</b> para subir las fotos y enviar la ficha.</div>`;
+    $('tfCuerpo').innerHTML = lim + (xs.length ? `<p class="tf-intro">${INTRO[F.tab]}</p>` + bajar + xs.map(secHtml).join('') : bajar + `<div class="tf-aviso">${VACIO[F.tab]}</div>`);
   }
   function pintarSec(id){ const x = lista().find(y => y.id === id), el = $('tfCuerpo').querySelector(`[data-sec="${id}"]`); if (x && el) el.outerHTML = secHtml(x); }
   function pintarPie(){
     if (!F.A){ $('tfPie').innerHTML = ''; return; }
     const n = cuenta(), falta = F.A.rep.length && !n.rep;
     const env = F.r.enviada ? 'Enviada a las ' + new Date(F.r.enviada).toTimeString().slice(0, 5) : '';
-    $('tfPie').innerHTML = `<div class="tf-pie-t"><b>${n.n} ${n.n === 1 ? 'respuesta' : 'respuestas'}</b>${env ? '✓ ' + env : falta ? 'Falta al menos una reposición con foto' : n.rep + ' ' + (n.rep === 1 ? 'reposición con foto' : 'reposiciones con foto')}</div><button type="button" class="tf-btn" data-enviar ${n.n && !falta ? '' : 'disabled'}>${env ? 'Enviar de nuevo' : 'Enviar ficha'}</button>`;
+    $('tfPie').innerHTML = `<div class="tf-pie-t"><b>${n.n} ${n.n === 1 ? 'respuesta' : 'respuestas'}</b>${env ? '✓ ' + env : falta ? 'Falta al menos una reposición con foto' : n.rep + ' ' + (n.rep === 1 ? 'reposición con foto' : 'reposiciones con foto')}</div><button type="button" class="tf-btn" data-enviar ${n.n && !falta && !cerrada() ? '' : 'disabled'}>${cerrada() ? 'Cerrada ' + LIMITE : env ? 'Enviar de nuevo' : 'Enviar ficha'}</button>`;
   }
   const todo = () => { pintarTabs(); pintarCuerpo(); pintarPie(); };
 
@@ -213,6 +265,22 @@
         const ya = !x.falta.includes(a), q = F.r.amp[a.cod] || {};
         return `<div class="tf-sku">${fotoProd(a, true)}<div class="tf-sku-n">${esc(tit(a.desc))}<small>${ref(a)}</small></div>
           ${ya ? `<span class="tf-tiene">✓ Ya lo tiene</span>` : sino('amp:' + a.cod, q.v) + `<span class="tf-lbl">¿Se ofreció?</span>${q.v ? `<input class="tf-com" data-com="amp:${a.cod}" placeholder="Comentario (opcional)" value="${esc(q.com || '')}">` : ''}`}</div>`;
+      }).join('')}</div>` : ''}
+    </section>`;
+  }
+  function antStk(cod, v){
+    const ant = stockAnt(cod), hay = v !== undefined && v !== '', dif = hay && ant ? +v - ant.v : null;
+    return ant ? `Antes: <b>${ant.v}</b> (${esc(fechaC(ant.fecha))})${dif != null ? ` · <span class="${dif > 0 ? 'sube' : dif < 0 ? 'baja' : ''}">${dif > 0 ? '▲ +' + dif : dif < 0 ? '▼ ' + dif : '= igual'}</span>` : ''}` : 'Primera vez que se carga';
+  }
+  function secStk(x){
+    const ab = F.abierto === x.id, n = x.skus.filter(a => F.r.stk[a.cod] !== undefined && F.r.stk[a.cod] !== '').length, ok = n === x.skus.length;
+    return `<section class="tf-cat ${ok ? 'listo' : ''}" data-sec="${x.id}">
+      ${cabCat(x, x.marca, x.nom, `<small>${x.skus.length} ${x.skus.length === 1 ? 'producto' : 'productos'} que compra</small>`, n + '/' + x.skus.length, ok)}
+      ${ab ? `<div class="tf-cat-b">${x.skus.map(a => {
+        const v = F.r.stk[a.cod], hay = v !== undefined && v !== '';
+        return `<div class="tf-stk">${fotoProd(a, true)}<div class="tf-sku-n">${esc(tit(a.desc))}<small>${ref(a)}</small>
+            <small class="tf-stk-ant">${antStk(a.cod, v)}</small></div>
+          <label class="tf-stk-in"><input type="number" inputmode="numeric" min="0" data-stock="${a.cod}" value="${hay ? esc(v) : ''}" placeholder="0"><small>unid.</small></label></div>`;
       }).join('')}</div>` : ''}
     </section>`;
   }
@@ -239,7 +307,8 @@
         ${(() => { const pv = previa(F.c, x); if (!pv) return ''; return q.foto
           ? `<div class="tf-ab"><div><img src="${urlFoto(pv.id)}" alt="Antes" loading="lazy"><span>Antes · ${esc(fechaC(pv.fecha))}</span></div><div><img src="${esc(q.foto)}" alt="Hoy"><span class="n">Ahora · hoy</span></div></div>`
           : `<div class="tf-prev"><img src="${urlFoto(pv.id)}" alt="Foto anterior" loading="lazy"><span>Foto anterior · ${esc(fechaC(pv.fecha))}${pv.tenemos !== '' && pv.tenemos != null ? ' · ' + esc(pv.tenemos) + ' caras' : ''}</span></div><p class="tf-tip">📍 Sacá la foto <b>desde el mismo lugar</b> que la vez anterior, así la IA puede comparar.</p>`; })()}
-        ${q.foto ? `<div class="tf-fotook${previa(F.c, x) ? ' chica' : ''}">${previa(F.c, x) ? '' : `<img src="${esc(q.foto)}" alt="Foto de la góndola">`}<button type="button" data-foto="${id}">Sacar otra</button></div>${iaHtml(q, id)}` : `<button type="button" class="tf-btnfoto" data-foto="${id}">${CAM}Sacar foto</button>`}
+        ${q.foto ? `<div class="tf-fotook${previa(F.c, x) ? ' chica' : ''}">${previa(F.c, x) ? '' : `<img src="${esc(q.foto)}" alt="Foto de la góndola">`}<button type="button" data-galeria="${id}">Otra de la galería</button><button type="button" data-foto="${id}">Sacar otra</button></div>${iaHtml(q, id)}` : `<div class="tf-fotobtns"><button type="button" class="tf-btnfoto" data-foto="${id}">${CAM}Sacar foto</button><button type="button" class="tf-btnfoto gal" data-galeria="${id}">🖼️ Subir de la galería</button></div>`}
+        ${q.foto ? controlHtml(q) : ''}${q.err ? `<div class="tf-ctl mal">🔴 ${esc(q.err)}</div>` : ''}
         <div class="tf-paso ${q.ubic && q.part ? 'ok' : ''}"><i>${q.ubic && q.part ? '✓' : '2'}</i>Control</div>
         <div class="tf-preg"><span class="tf-preg-t">Ubicación</span><span class="tf-preg-q">${esc(x.ubic || 'Según direccionamiento')}</span>${sino('ubic:' + id, q.ubic)}</div>
         <div class="tf-preg"><span class="tf-preg-t">Participación (espacio)</span><span class="tf-preg-q">${esc(x.part || 'Según direccionamiento')}</span>${sino('part:' + id, q.part)}</div>
@@ -255,9 +324,9 @@
   // ---------- un solo manejador para toda la ficha ----------
   function enlazar(box){
     box.addEventListener('click', e => {
-      if (!F) return;
       const t = e.target.closest('button'); if (!t) return;
       if (t.dataset.cerrar !== undefined) return cerrar();
+      if (!F) return;
       if (t.dataset.tab){ F.tab = t.dataset.tab; F.abierto = ''; todo(); box.querySelector('.tf-hoja').scrollTop = 0; return; }
       if (t.dataset.abrir){ F.abierto = F.abierto === t.dataset.abrir ? '' : t.dataset.abrir; pintarCuerpo(); const s = $('tfCuerpo').querySelector(`[data-sec="${F.abierto}"]`); if (s) s.scrollIntoView({block: 'start', behavior: 'smooth'}); return; }
       if (t.dataset.k){
@@ -268,7 +337,8 @@
       }
       if (t.dataset.paso){ const [k, id, d] = t.dataset.paso.split(':'), q = F.r.rep[id] || (F.r.rep[id] = {}); q[k] = Math.max(0, (parseInt(q[k]) || 0) + +d); q.ok = false; guardar(); pintarSec(id); pintarTabs(); pintarPie(); return; }
       if (t.dataset.listo){ const q = F.r.rep[t.dataset.listo]; if (listoRep(q)){ q.ok = true; guardar(); F.abierto = ''; todo(); toast('Control guardado'); } return; }
-      if (t.dataset.foto) return sacarFoto(t.dataset.foto);
+      if (t.dataset.foto) return cerrada() ? toast('Ya pasaron las ' + LIMITE) : sacarFoto(t.dataset.foto);
+      if (t.dataset.galeria) return cerrada() ? toast('Ya pasaron las ' + LIMITE) : sacarFoto(t.dataset.galeria, true);
       if (t.dataset.ia) return analizar(t.dataset.ia);
       if (t.dataset.xls !== undefined) return excelCliente();
       if (t.dataset.enviar !== undefined) return enviar();
@@ -276,24 +346,42 @@
     box.addEventListener('change', e => {
       const i = e.target; if (!F) return;
       if (i.dataset.com){ const [tipo, id] = i.dataset.com.split(':'); (F.r[tipo][id] || (F.r[tipo][id] = {})).com = i.value; guardar(); }
+      if (i.dataset.stock){
+        const cod = i.dataset.stock, v = String(i.value).trim(); if (v === '') delete F.r.stk[cod]; else F.r.stk[cod] = String(Math.max(0, Math.round(+v) || 0));
+        guardar(); const fila = i.closest('.tf-stk'); if (fila) fila.querySelector('.tf-stk-ant').innerHTML = antStk(cod, F.r.stk[cod]);
+        const sec = i.closest('[data-sec]'), x = F.A.stk.find(y => y.id === (sec && sec.dataset.sec));
+        if (x){ const n = x.skus.filter(a => F.r.stk[a.cod] !== undefined && F.r.stk[a.cod] !== '').length, est = sec.querySelector('.tf-est'); if (est){ est.textContent = n + '/' + x.skus.length; est.classList.toggle('ok', n === x.skus.length); } sec.classList.toggle('listo', n === x.skus.length); }
+        pintarTabs(); pintarPie(); return; }
       if (i.dataset.numero){ const [k, id] = i.dataset.numero.split(':'), q = F.r.rep[id] || (F.r.rep[id] = {}); q[k] = i.value; q.ok = false; guardar(); pintarSec(id); pintarPie(); }
     });
   }
-  function sacarFoto(id){
-    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.capture = 'environment'; inp.hidden = true;
+  function sacarFoto(id, galeria){
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; if (!galeria) inp.capture = 'environment'; inp.hidden = true;
     document.querySelectorAll('input.tf-camara').forEach(x => x.remove()); inp.className = 'tf-camara'; document.body.appendChild(inp);
-    inp.onchange = () => {
+    inp.onchange = async () => {
       const f = inp.files && inp.files[0]; inp.remove(); if (!f || !F) return;
+      const q = F.r.rep[id] || (F.r.rep[id] = {});
+      // ¿de qué día es la foto? 1) la fecha que trae adentro  2) si se sacó recién con la cámara
+      let fecha = fechaExif(await f.slice(0, 262144).arrayBuffer().catch(() => new ArrayBuffer(0)));
+      if (!fecha && !galeria && f.lastModified && Date.now() - f.lastModified < 15 * 60000) fecha = new Date(f.lastModified);
+      const p2 = n => String(n).padStart(2, '0'), isoD = d => d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+      if (fecha && isoD(fecha) !== hoy()){
+        q.err = `Esa foto es del ${p2(fecha.getDate())}/${p2(fecha.getMonth() + 1)}. Tiene que ser una foto de hoy.`;
+        guardar(); pintarSec(id); toast('Esa foto no es de hoy'); return;
+      }
       const img = new Image(), u = URL.createObjectURL(f);
       img.onload = () => {
         const k = Math.min(1, 1280 / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = img.width * k; cv.height = img.height * k;
         const ctx = cv.getContext('2d'); ctx.drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u);
+        const h = huella(cv), igual = repetida(h, id);
         // datos grabados en la foto (como TR1)
-        const fs = Math.round(Math.max(cv.width, cv.height) / 44), x = F.A.rep.find(y => y.id === id), d = new Date(), p2 = n => String(n).padStart(2, '0');
-        const lin = [F.c.nombre, 'REPOSICIÓN · ' + (x ? x.nom : ''), F.p.vc + ' ' + String(F.p.nombre).split(' ')[0] + ' · ' + p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes())];
+        const fs = Math.round(Math.max(cv.width, cv.height) / 44), x = F.A.rep.find(y => y.id === id), d = fecha || new Date();
+        const lin = [F.c.nombre, 'REPOSICIÓN · ' + (x ? x.nom : ''), F.p.vc + ' ' + String(F.p.nombre).split(' ')[0] + ' · ' + (fecha ? p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) : 'foto sin fecha · subida ' + p2(new Date().getDate()) + '/' + p2(new Date().getMonth() + 1) + ' ' + p2(new Date().getHours()) + ':' + p2(new Date().getMinutes()))];
         const alto = fs * 1.4 * lin.length + fs * 1.6; ctx.fillStyle = 'rgba(8,16,30,.78)'; ctx.fillRect(0, cv.height - alto, cv.width, alto);
         lin.forEach((l, j) => { ctx.font = `${j ? 500 : 700} ${fs}px Inter, sans-serif`; ctx.fillStyle = j === 1 ? '#7BE3B6' : '#fff'; ctx.fillText(l, fs * .8, cv.height - alto + fs * 1.6 + fs * 1.4 * j); });
-        const q = F.r.rep[id] || (F.r.rep[id] = {}); q.foto = cv.toDataURL('image/jpeg', 0.8); q.ok = false; delete q.ia; delete q.enlace; guardar(); pintarSec(id); pintarTabs(); pintarPie(); analizar(id);
+        q.foto = cv.toDataURL('image/jpeg', 0.8); q.ok = false; delete q.ia; delete q.enlace; delete q.err;
+        q.hash = h; q.fechaFoto = fecha ? isoD(fecha) + ' ' + p2(fecha.getHours()) + ':' + p2(fecha.getMinutes()) : ''; q.control = igual ? 'repetida' : fecha ? 'hoy' : 'sin fecha'; q.igualA = igual;
+        guardar(); pintarSec(id); pintarTabs(); pintarPie(); analizar(id);
       };
       img.src = u;
     };
@@ -304,6 +392,7 @@
   let enviando = false;
   async function enviar(){
     if (!F || enviando) return;
+    if (cerrada()){ toast('Ya pasaron las ' + LIMITE + ': la ficha de hoy está cerrada'); return; }
     const f = F, A = f.A, r = f.r;
     if (!URL_F){ toast('Falta configurar el script de Google'); return; }
     const info = await script();
@@ -322,7 +411,8 @@
       txt('Guardando la ficha…');
       const filas = [];
       A.amp.forEach(g => g.falta.forEach(a => { const q = r.amp[a.cod]; if (q && q.v) filas.push({accion: 'Ampliación', marca: tit(a.marca), categoria: tit(a.cat), producto: a.desc, art: a.cod, resp: 'Se ofreció: ' + (q.v === 'si' ? 'Sí' : 'No'), com: q.com || ''}); }));
-      reps.forEach(x => { const q = r.rep[x.id]; filas.push({accion: 'Reposición', marca: tit(x.marca), categoria: tit(x.cat), resp: 'Ubicación: ' + (q.ubic === 'si' ? 'Sí' : 'No') + ' · Participación: ' + (q.part === 'si' ? 'Sí' : 'No'), tenemos: q.tenemos, faltan: q.faltan, enlace: q.enlace, ia: iaTexto(q.ia)}); });
+      reps.forEach(x => { const q = r.rep[x.id]; filas.push({accion: 'Reposición', marca: tit(x.marca), categoria: tit(x.cat), resp: 'Ubicación: ' + (q.ubic === 'si' ? 'Sí' : 'No') + ' · Participación: ' + (q.part === 'si' ? 'Sí' : 'No'), tenemos: q.tenemos, faltan: q.faltan, enlace: q.enlace, ia: iaTexto(q.ia), fechaFoto: q.fechaFoto || '', control: q.control === 'repetida' ? 'Repetida: igual a ' + (q.igualA || '') : q.control === 'hoy' ? 'De hoy' : 'Sin fecha', hash: q.hash || ''}); });
+      A.stk.forEach(g => g.skus.forEach(a => { const v = r.stk[a.cod]; if (v !== undefined && v !== '') filas.push({accion: 'Stock', marca: tit(a.marca), categoria: tit(a.cat), producto: a.desc + (a.ref ? ' · ' + a.ref : ''), art: a.cod, resp: '', stock: +v}); }));
       if (f.sup) A.ing.forEach(g => g.skus.forEach(a => { const q = r.ing[a.cod]; if (q && q.v) filas.push({accion: 'Ingreso', marca: tit(a.marca), categoria: tit(a.cat), producto: a.desc, art: a.cod, resp: 'Aceptó: ' + (q.v === 'si' ? 'Sí' : 'No'), com: q.com || ''}); }));
       const j = await post(Object.assign({ficha: true, segmento: 'Mayorista ' + A.seg, filas, cargadoPor: f.cargadoPor || ''}, base));
       if (!j.ok) throw new Error(j.error || 'No se pudo guardar la ficha');
@@ -335,24 +425,121 @@
     } finally { enviando = false; }
   }
 
-  // ---------- Fotos del equipo (supervisoras y vista general) ----------
+  // ---------- Fotos y stock del equipo (supervisoras y vista general) ----------
+  const GAL = {dia: '', reps: [], titulo: '', filas: []};
+  const CTL_TXT = t => /^repetida/i.test(t) ? ['mal', '🔴 ' + t] : /sin fecha/i.test(t) ? ['ojo', '🟡 Sin fecha'] : /de hoy/i.test(t) ? ['bien', '🟢 De hoy'] : null;
+  // visitas = cliente + día, con sus fotos (reposición) y su stock
+  function visitasDe(fs){
+    const m = new Map();
+    fs.forEach(r => {
+      const k = r.Fecha + '|' + r.Subcliente + '|' + r.Repositor;
+      if (!m.has(k)) m.set(k, {f: r.Fecha, h: r.Hora, sub: r.Subcliente, cli: r.Cliente, vc: r.Repositor, vn: r['Nombre repositor'], fotos: [], stock: []});
+      const v = m.get(k); if (r.Hora && r.Hora > v.h) v.h = r.Hora;
+      if (r['Acción'] === 'Reposición' && idDrive(r['Enlace foto'])){ let ia = null; try { ia = r['Análisis IA'] ? JSON.parse(r['Análisis IA']) : null; } catch(e){} v.fotos.push({id: idDrive(r['Enlace foto']), url: r['Enlace foto'], cat: r.Marca + ' · ' + r['Categoría'], ctl: r['Control foto'], ia, faltan: r['Caras faltan']}); }
+      if (r['Acción'] === 'Stock' && r['Stock PDV'] !== '' && r['Stock PDV'] != null && r['Stock PDV'] !== 'undefined') v.stock.push({cod: String(r['Cód. artículo']), prod: r.Producto, marca: r.Marca, v: +r['Stock PDV']});
+    });
+    const vs = [...m.values()];
+    // stock anterior de cada producto en ese cliente
+    vs.forEach(v => v.stock.forEach(x => { let ant = null; vs.forEach(o => { if (o.sub === v.sub && o.f < v.f) o.stock.forEach(y => { if (y.cod === x.cod && (!ant || o.f > ant.f)) ant = {f: o.f, v: y.v}; }); }); x.ant = ant; }));
+    return vs.sort((a, b) => (b.f + b.h).localeCompare(a.f + a.h));
+  }
   async function galeria(reps, titulo){
     let box = $('tfCapa'); if (!box){ box = document.createElement('div'); box.id = 'tfCapa'; document.body.appendChild(box); enlazar(box); }
-    F = null;
-    const marco = cuerpo => `<div class="tf-hoja" role="dialog" aria-modal="true" aria-label="Fotos del equipo"><div class="tf-cab"><div class="tf-in"><div class="tf-fila"><button type="button" class="tf-x" data-cerrar aria-label="Volver"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><polyline points="15 6 9 12 15 18"/></svg></button><div class="tf-t"><b>Fotos del equipo</b><small>${esc(titulo)} · últimas 5 semanas</small></div></div></div></div><div class="tf-cuerpo"><div class="tf-in" id="tfCuerpo">${cuerpo}</div></div></div>`;
-    box.innerHTML = marco('<div class="tf-ia carga"><span class="tf-ia-spin"></span><div><b>Buscando las fotos…</b><small>Las fichas enviadas por tu equipo</small></div></div>');
+    F = null; GAL.reps = reps; GAL.titulo = titulo;
+    const marco = cuerpo => `<div class="tf-hoja" role="dialog" aria-modal="true" aria-label="Fotos y stock del equipo"><div class="tf-cab"><div class="tf-in"><div class="tf-fila"><button type="button" class="tf-x" data-cerrar aria-label="Volver"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><polyline points="15 6 9 12 15 18"/></svg></button><div class="tf-t"><b>Fotos y stock del equipo</b><small>${esc(titulo)} · últimas 5 semanas</small></div></div></div></div><div class="tf-cuerpo"><div class="tf-in" id="tfCuerpo">${cuerpo}</div></div></div>`;
+    box.innerHTML = marco('<div class="tf-ia carga"><span class="tf-ia-spin"></span><div><b>Buscando las fichas…</b><small>Fotos y stock que envió tu equipo</small></div></div>');
     document.body.classList.add('fx-bloq');
     const info = await script();
     if (!info.tm2){ box.innerHTML = marco('<div class="tf-aviso">Falta actualizar el <b>script de Google</b> para que las fichas de TM2 se guarden en Drive.</div>'); return; }
     const vcs = new Set(reps.map(p => p.vc));
-    const fs = (await historial({sup: 'TODOS'})).filter(r => vcs.has(r['Repositor']) && r['Acción'] === 'Reposición' && idDrive(r['Enlace foto']));
-    if (!fs.length){ box.innerHTML = marco('<div class="tf-aviso">Todavía no hay fichas enviadas con foto.</div>'); return; }
-    const porDia = new Map(); fs.forEach(r => { if (!porDia.has(r.Fecha)) porDia.set(r.Fecha, []); porDia.get(r.Fecha).push(r); });
-    box.innerHTML = marco([...porDia.entries()].map(([d, xs]) => `<p class="tf-gal-d">${esc(fechaC(d))} · ${xs.length} ${xs.length === 1 ? 'foto' : 'fotos'}</p><div class="tf-gal">${xs.map(r => {
-      let ia = null; try { ia = r['Análisis IA'] ? JSON.parse(r['Análisis IA']) : null; } catch(e){}
-      const v = ia ? (VEREDICTO[ia.v] || VEREDICTO.no_comparable) : null;
-      return `<a class="tf-gal-i" href="${esc(r['Enlace foto'])}" target="_blank" rel="noopener"><img src="${urlFoto(idDrive(r['Enlace foto']))}" alt="" loading="lazy">${v ? `<span class="tf-gal-v ${v[2]}">${v[0]} ${esc(ia.t || v[1])}</span>` : ''}<div><b>${esc(r.Cliente)}</b><small>${esc(r.Marca)} · ${esc(r['Categoría'])}</small><small>${esc(String(r['Nombre repositor']).split(' ').slice(0, 2).join(' '))} · ${esc(r.Hora)}${r['Caras faltan'] ? ' · faltan ' + esc(r['Caras faltan']) + ' caras' : ''}</small></div></a>`;
-    }).join('')}</div>`).join(''));
+    GAL.filas = (await historial({sup: 'TODOS'})).filter(r => vcs.has(r['Repositor']));
+    const vs = visitasDe(GAL.filas).filter(v => v.fotos.length || v.stock.length);
+    if (!vs.length){ box.innerHTML = marco('<div class="tf-aviso">Todavía no hay fichas enviadas con fotos o stock.</div>'); return; }
+    const dias = [...new Set(vs.map(v => v.f))];
+    if (!GAL.dia || !dias.includes(GAL.dia)) GAL.dia = dias[0];
+    const pintar = () => {
+      const del = vs.filter(v => v.f === GAL.dia), nF = del.reduce((t, v) => t + v.fotos.length, 0);
+      const alertas = del.reduce((t, v) => t.concat(v.fotos.filter(x => /repetida|sin fecha/i.test(x.ctl || ''))), []);
+      box.querySelector('#tfCuerpo').innerHTML = `
+        <div class="tf-gal-dias">${dias.map(d => `<button type="button" data-gdia="${d}" class="${d === GAL.dia ? 'on' : ''}">${esc(fechaC(d))}</button>`).join('')}</div>
+        <div class="tf-gal-res"><span><b>${del.length}</b> ${del.length === 1 ? 'cliente' : 'clientes'}</span><span><b>${nF}</b> ${nF === 1 ? 'foto' : 'fotos'}</span><span><b>${del.filter(v => v.stock.length).length}</b> con stock</span>${alertas.length ? `<span class="mal"><b>${alertas.length}</b> ${alertas.length === 1 ? "foto" : "fotos"} a revisar</span>` : ''}</div>
+        <button type="button" class="tf-btn tf-ppt" data-gppt>📊 Exportar PowerPoint del ${esc(fechaC(GAL.dia))}</button>
+        ${del.map(v => `<article class="tf-vis">
+          <div class="tf-vis-h"><b>${esc(v.cli)}</b><small>${esc(String(v.vn).split(' ').slice(0, 2).join(' '))} · ${esc(v.vc)} · ${esc(v.h)}</small></div>
+          ${v.fotos.length ? `<div class="tf-gal">${v.fotos.map(x => { const c = CTL_TXT(x.ctl || ''), V = x.ia ? (VEREDICTO[x.ia.v] || VEREDICTO.no_comparable) : null;
+            return `<a class="tf-gal-i" href="${esc(x.url)}" target="_blank" rel="noopener"><img src="${urlFoto(x.id)}" alt="" loading="lazy">${V ? `<span class="tf-gal-v ${V[2]}">${V[0]} ${esc(x.ia.t || V[1])}</span>` : ''}<div><b>${esc(x.cat)}</b>${c ? `<small class="tf-gal-c ${c[0]}">${esc(c[1])}</small>` : ''}${x.faltan ? `<small>faltan ${esc(x.faltan)} caras</small>` : ''}</div></a>`; }).join('')}</div>` : ''}
+          ${v.stock.length ? `<div class="tf-vstk"><div class="tf-vstk-h"><span>Stock en el PDV</span><span>Hoy</span><span>Antes</span></div>${v.stock.map(x => { const d = x.ant ? x.v - x.ant.v : null;
+            return `<div class="tf-vstk-f"><span>${esc(tit(x.prod || x.cod))}<small>${esc(x.marca)}</small></span><b>${x.v}</b><span>${x.ant ? x.ant.v + ` <em class="${d > 0 ? 'sube' : d < 0 ? 'baja' : ''}">${d > 0 ? '▲+' + d : d < 0 ? '▼' + d : '='}</em>` : '—'}</span></div>`; }).join('')}</div>` : ''}
+        </article>`).join('')}`;
+      box.querySelectorAll('[data-gdia]').forEach(b => b.onclick = () => { GAL.dia = b.dataset.gdia; pintar(); box.querySelector('.tf-hoja').scrollTop = 0; });
+      const bp = box.querySelector('[data-gppt]'); if (bp) bp.onclick = () => pptDia(del, bp);
+    };
+    pintar();
+  }
+  // ---------- PowerPoint del día: una diapositiva por cliente (fotos + stock) ----------
+  const cargarJs = src => new Promise((ok, no) => { if (window.PptxGenJS) return ok(); const x = document.createElement('script'); x.src = src; x.onload = ok; x.onerror = () => no(new Error('No se pudo descargar la librería del PowerPoint')); document.head.appendChild(x); });
+  const medir = src => new Promise(ok => { const i = new Image(); i.onload = () => ok({w: i.naturalWidth, h: i.naturalHeight}); i.onerror = () => ok({w: 4, h: 3}); i.src = src; });
+  async function traer64(ids, avance){
+    const out = {};
+    for (let i = 0; i < ids.length; i += 6){
+      const l = ids.slice(i, i + 6);
+      try {
+        const j = await fetch(URL_F + '?' + new URLSearchParams({clave: CLAVE_F, accion: 'fotos64', ids: l.join(',')}), {redirect: 'follow'}).then(r => r.json());
+        Object.keys((j && j.fotos) || {}).forEach(id => { const x = j.fotos[id]; if (x && x.b64) out[id] = 'data:' + (x.mime || 'image/jpeg') + ';base64,' + x.b64; });
+      } catch(e){}
+      avance(Math.min(1, (i + 6) / ids.length));
+    }
+    return out;
+  }
+  async function pptDia(vs, btn){
+    const txt = t => { if (btn) btn.textContent = t; };
+    btn.disabled = true;
+    try {
+      txt('Preparando el PowerPoint…');
+      await cargarJs('https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js');
+      const ids = [...new Set(vs.reduce((a, v) => a.concat(v.fotos.map(x => x.id)), []))];
+      const imgs = window.__fotoPiloto ? Object.fromEntries(ids.map(id => [id, window.__fotoPiloto(id)]).filter(x => x[1])) : await traer64(ids, p => txt(`Trayendo fotos… ${Math.round(p * 100)}%`));
+      const pres = new window.PptxGenJS(); pres.layout = 'LAYOUT_WIDE'; pres.title = 'Fotos y stock TM2';
+      const NAV = '0A2A36', TEAL = '0FA593', ORO = 'FFB627', dia = vs[0] ? vs[0].f : hoy();
+      let s = pres.addSlide(); s.background = {color: NAV};
+      s.addText('FOTOS Y STOCK DEL PDV', {x: 0.6, y: 2.1, w: 12, h: 0.5, fontFace: 'Arial', fontSize: 16, bold: true, color: ORO, charSpacing: 3});
+      s.addText(GAL.titulo, {x: 0.6, y: 2.65, w: 12, h: 1.1, fontFace: 'Arial', fontSize: 40, bold: true, color: 'FFFFFF', fit: 'shrink'});
+      s.addText('Canal Mayorista TM2 · ' + fechaC(dia) + '/' + dia.slice(0, 4), {x: 0.6, y: 3.8, w: 12, h: 0.5, fontFace: 'Arial', fontSize: 18, color: 'BFE8DF'});
+      [['Clientes', vs.length], ['Fotos', ids.length], ['Con stock', vs.filter(v => v.stock.length).length]].forEach(([t, n], i) => {
+        s.addShape(pres.shapes.ROUNDED_RECTANGLE, {x: 0.6 + i * 2.6, y: 4.9, w: 2.3, h: 1.3, fill: {color: '12404E'}, line: {color: '1E5A6B'}, rectRadius: 0.12});
+        s.addText([{text: String(n), options: {fontSize: 32, bold: true, color: 'FFFFFF', breakLine: true}}, {text: t, options: {fontSize: 13, color: 'BFE8DF'}}], {x: 0.6 + i * 2.6, y: 4.9, w: 2.3, h: 1.3, align: 'center', valign: 'middle', fontFace: 'Arial'});
+      });
+      let n = 0;
+      for (const v of vs){
+        n++; txt(`Armando ${n} de ${vs.length}…`);
+        s = pres.addSlide(); s.background = {color: 'FFFFFF'};
+        s.addShape(pres.shapes.RECTANGLE, {x: 0, y: 0, w: 13.33, h: 1.0, fill: {color: NAV}, line: {color: NAV}});
+        s.addText(v.cli, {x: 0.4, y: 0.1, w: 12.5, h: 0.5, fontFace: 'Arial', fontSize: 22, bold: true, color: 'FFFFFF', fit: 'shrink'});
+        s.addText(`${v.vc} · ${String(v.vn).split(' ').slice(0, 2).join(' ')} · ${fechaC(v.f)} · ${v.h}`, {x: 0.4, y: 0.58, w: 12.5, h: 0.32, fontFace: 'Arial', fontSize: 13, color: 'BFE8DF'});
+        const conStock = v.stock.length > 0, AW = conStock ? 7.6 : 12.5, fotos = v.fotos.slice(0, 4);
+        const cols = fotos.length > 1 ? 2 : 1, filas = fotos.length > 2 ? 2 : 1, cw = (AW - (cols - 1) * 0.15) / cols, ch = (6.1 - (filas - 1) * 0.15) / filas;
+        for (let i = 0; i < fotos.length; i++){
+          const x = fotos[i], X = 0.4 + (i % cols) * (cw + 0.15), Y = 1.2 + Math.floor(i / cols) * (ch + 0.15), src = imgs[x.id];
+          s.addShape(pres.shapes.RECTANGLE, {x: X, y: Y, w: cw, h: ch, fill: {color: 'EEF1F6'}, line: {color: 'E3E8F0'}});
+          if (src){ const m = await medir(src), k = Math.min(cw / m.w, (ch - 0.35) / m.h), w = m.w * k, h = m.h * k; s.addImage({data: src, x: X + (cw - w) / 2, y: Y + (ch - 0.35 - h) / 2, w, h}); }
+          else s.addText('No se pudo traer la foto', {x: X, y: Y, w: cw, h: ch - 0.35, align: 'center', valign: 'middle', fontFace: 'Arial', fontSize: 12, color: '5B6B85'});
+          const c = CTL_TXT(x.ctl || '');
+          s.addText(x.cat + (c ? '   ' + c[1].replace(/^\S+\s/, '') : ''), {x: X + 0.1, y: Y + ch - 0.35, w: cw - 0.2, h: 0.33, fontFace: 'Arial', fontSize: 11, bold: true, color: c && c[0] === 'mal' ? 'C92A2A' : c && c[0] === 'ojo' ? 'B7791F' : '1C2A44', fit: 'shrink'});
+        }
+        if (!fotos.length) s.addText('Sin fotos en esta visita', {x: 0.4, y: 1.2, w: AW, h: 6.1, align: 'center', valign: 'middle', fontFace: 'Arial', fontSize: 14, color: '8090AA'});
+        if (conStock){
+          const H = ['Stock en el PDV', 'Hoy', 'Antes'].map(t => ({text: t, options: {bold: true, color: 'FFFFFF', fill: {color: TEAL}}}));
+          const rows = v.stock.slice(0, 16).map(x => { const d = x.ant ? x.v - x.ant.v : null; return [{text: tit(x.prod || x.cod), options: {fontSize: 10}}, {text: String(x.v), options: {bold: true, align: 'center'}}, {text: x.ant ? x.ant.v + (d ? (d > 0 ? ' ▲+' : ' ▼') + d : ' =') : '—', options: {align: 'center', color: d > 0 ? '0E8A5F' : d < 0 ? 'C92A2A' : '5B6B85', bold: !!d}}]; });
+          s.addTable([H].concat(rows), {x: 8.2, y: 1.2, w: 4.75, fontFace: 'Arial', fontSize: 11, color: '1C2A44', border: {type: 'solid', color: 'DDE3EC', pt: 1}, colW: [2.95, 0.8, 1.0], rowH: 0.34});
+          if (v.stock.length > 16) s.addText(`+ ${v.stock.length - 16} productos más`, {x: 8.2, y: 7.05, w: 4.75, h: 0.3, fontFace: 'Arial', fontSize: 10, color: '8090AA', align: 'right'});
+        }
+      }
+      txt('Guardando…');
+      const blob = await pres.write({outputType: 'blob'}), u = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = u; a.download = `Fotos_y_stock_TM2_${dia}.pptx`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000);
+      toast('PowerPoint descargado');
+    } catch(e){ toast('No se pudo armar el PowerPoint: ' + e.message); }
+    btn.disabled = false; txt('📊 Exportar PowerPoint del ' + fechaC(vs[0] ? vs[0].f : hoy()));
   }
 
   // ---------- Excel del sugerido (solo supervisoras / vista general) ----------
