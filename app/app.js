@@ -337,16 +337,18 @@
     return {toca: pr.length, si, no, fuera, horas: {visitas: dm.size, ini, fin, jornada: ini != null && fin != null && fin > ini ? fin - ini : 0, enCli}};
   }
   function delRango(p, fs){
-    const porCli = new Map(); let prog = 0, hechas = 0, dias = 0, jor = 0, en = 0;
+    const porCli = new Map(); let prog = 0, hechas = 0, dias = 0, jor = 0, en = 0, sinMarcar = 0, fuera = 0;
     fs.forEach(f => {
       const x = delDia(p, f);
-      if (x.horas.visitas && !enCurso(f)){ dias++; jor += x.horas.jornada; en += x.horas.enCli; }
+      if (enCurso(f)) return;   // el día de hoy todavía no terminó: no cuenta
+      if (!x.horas.visitas){ if (x.toca) sinMarcar++; return; }   // no marcó nada ese día: va aparte, no baja el %
+      dias++; jor += x.horas.jornada; en += x.horas.enCli; fuera += x.fuera.length;
       x.si.forEach(o => { const r = porCli.get(o.c.sub) || {c: o.c, p: 0, h: 0}; r.p++; r.h++; porCli.set(o.c.sub, r); });
       x.no.forEach(o => { const r = porCli.get(o.c.sub) || {c: o.c, p: 0, h: 0}; r.p++; porCli.set(o.c.sub, r); });
       prog += x.toca; hechas += x.si.length;
     });
     const lista = [...porCli.values()];
-    return {prog, hechas, cli: lista.length, cliVis: lista.filter(r => r.h).length, lista, horasMes: {dias, jor, en}};
+    return {prog, hechas, sinMarcar, fuera, cli: lista.length, cliVis: lista.filter(r => r.h).length, lista, horasMes: {dias, jor, en}};
   }
   const filaC = (nom, der, cls, sub) => `<div class="vs-cli"><div class="vs-cli-n">${esc(nom)}${sub ? `<small>${esc(sub)}</small>` : ''}</div>${der ? `<span class="vs-h ${cls || ''}">${esc(der)}</span>` : ''}</div>`;
   function horasHtml(h){
@@ -414,9 +416,10 @@
     const modo = ui.vModo || 'dia', esDia = modo === 'dia', esSem = modo === 'semana';
     const fs = esDia ? [ui.vDia] : esSem ? DS.filter(d => lunesDe(d) === ui.vSem) : DS.filter(d => d.startsWith(ui.vMes));
     const filas = reps.map(p => {
-      if (esDia){ const x = delDia(p, ui.vDia); return {p, x, a: x.si.length, b: x.toca}; }
-      const x = delRango(p, fs); return {p, x, a: x.hechas, b: x.prog};
-    }).filter(f => f.b || (esDia && f.x.horas.visitas));
+      if (esDia){ const x = delDia(p, ui.vDia), marco = x.horas.visitas > 0; return {p, x, a: marco ? x.si.length : 0, b: marco ? x.toca : 0, sinMarcar: !marco && x.toca ? 1 : 0, fuera: x.fuera.length}; }
+      const x = delRango(p, fs); return {p, x, a: x.hechas, b: x.prog, sinMarcar: x.sinMarcar, fuera: x.fuera};
+    }).filter(f => f.b || f.sinMarcar || (esDia && f.x.horas.visitas));
+    const FU = filas.reduce((t, f) => t + f.fuera, 0), SM = filas.reduce((t, f) => t + f.sinMarcar, 0);
     const A = filas.reduce((t, f) => t + f.a, 0), B = filas.reduce((t, f) => t + f.b, 0), P = pctN(A, B);
     const ms = [...new Set(DS.map(d => d.slice(0, 7)))];
     const finSem = l => masDias(l, 5);
@@ -426,14 +429,16 @@
       : esSem ? SEMS.slice().reverse().map(l => `<button type="button" class="vs-chip sem ${l === ui.vSem ? 'on' : ''}" data-vsem="${l}"><small>${l === lunesDe(HOY) ? 'Esta semana' : 'Semana'}</small><b>${dmC(l)} – ${dmC(finSem(l))}</b></button>`).join('') : '';
     // supervisoras (vista general)
     const supHtml = S.rol === 'gen' ? `<div class="vs-sups">${Object.keys(SUPERVISORAS).map(k => { const xs = filas.filter(f => f.p.sup === k), q = pctN(xs.reduce((t, f) => t + f.a, 0), xs.reduce((t, f) => t + f.b, 0)); return `<div class="vs-sup"><span>${esc(SUPERVISORAS[k].nombre)} <small>${k}</small></span><span class="vs-bar"><i class="${tonoV(q)}" style="width:${q || 0}%"></i></span><b class="${tonoV(q)}">${q == null ? '—' : q + '%'}</b></div>`; }).join('')}</div>` : '';
-    const ord = filas.slice().sort((x, y) => (pctN(x.a, x.b) ?? 101) - (pctN(y.a, y.b) ?? 101) || x.p.vc.localeCompare(y.p.vc));
+    const ord = filas.slice().sort((x, y) => (pctN(x.a, x.b) ?? -1) - (pctN(y.a, y.b) ?? -1) || x.p.vc.localeCompare(y.p.vc));
     const lista = ord.map(f => {
       const q = pctN(f.a, f.b), ab = ui.abiertos.has('v' + f.p.vc);
-      const sub = esDia ? `${f.a} de ${f.b} locales${f.x.horas.jornada ? ' · ' + hm(f.x.horas.jornada) + ' trabajadas' : ''}${f.x.fuera.length ? ' · ' + f.x.fuera.length + ' fuera de ruta' : ''}` : `${f.a} de ${f.b} visitas · ${f.x.cliVis} de ${f.x.cli} locales`;
+      const extra = (f.fuera ? ` · ${f.fuera} fuera de ruta` : '') + (!esDia && f.sinMarcar ? ` · ${f.sinMarcar} ${f.sinMarcar === 1 ? 'día' : 'días'} sin marcar` : '');
+      const sub = esDia ? (f.sinMarcar ? `No marcó visitas · tenía ${f.x.toca} ${f.x.toca === 1 ? 'local' : 'locales'}` : `${f.a} de ${f.b} locales de su ruta${f.x.horas.jornada ? ' · ' + hm(f.x.horas.jornada) + ' trabajadas' : ''}${extra}`)
+        : `${f.a} de ${f.b} visitas de su ruta${f.x.horasMes.dias ? ` en ${f.x.horasMes.dias} ${f.x.horasMes.dias === 1 ? 'día' : 'días'}` : ''}${extra}`;
       return `<article class="vs-v ${ab ? 'open' : ''}" style="--c:${f.p.color}"><button type="button" class="vs-v-head" data-vrep="${f.p.vc}">
           <span class="vs-v-av">${esc(iniciales(f.p.nombre))}</span>
           <span class="vs-v-info"><b>${esc(f.p.nombre)}</b><small>${f.p.vc} · ${sub}</small></span>
-          <b class="vs-v-p ${tonoV(q)}">${q == null ? '—' : q + '%'}</b></button>
+          <b class="vs-v-p ${tonoV(q)}">${q == null ? (f.sinMarcar ? '<small>sin marcar</small>' : '—') : q + '%'}</b></button>
         ${ab ? `<div class="vs-v-body">${esDia ? detDia(f.x) : detRango(f.x, esSem)}</div>` : ''}</article>`;
     }).join('');
     main.innerHTML = `<div class="vs-wrap">
@@ -444,7 +449,9 @@
       <section class="vs-res ${tonoV(P)}"><div class="vs-res-t">${esc(titulo)}</div>
         <div class="vs-big"><b>${P == null ? '—' : P + '%'}</b><span>${esDia ? 'cumplimiento del día' : esSem ? 'cumplimiento de la semana' : 'cumplimiento del mes'}</span></div>
         <div class="vs-bar big"><i class="${tonoV(P)}" style="width:${P || 0}%"></i></div>
-        <p class="vs-linea">${esDia ? `${A} de ${B} locales visitados` : `${A} de ${B} visitas hechas`}</p></section>
+        <p class="vs-linea"><b>${A} de ${B}</b> ${esDia ? 'locales de la ruta visitados' : 'visitas de la ruta hechas'}</p>
+        <div class="vs-calc"><b>¿Cómo se calcula?</b> Visitas hechas a locales de su ruta ÷ visitas que le tocaban según la ruta${esDia ? '' : ', sumando los días del período'}. Solo cuentan los días en que el repositor marcó${esDia && enCurso(ui.vDia) ? ' (hoy está en curso)' : ', y no cuenta el día de hoy hasta que termine'}.
+          ${FU || SM ? `<span>Aparte, no suman ni restan: ${FU ? `<b>${FU}</b> ${FU === 1 ? 'visita' : 'visitas'} fuera de ruta` : ''}${FU && SM ? ' · ' : ''}${SM ? `<b>${SM}</b> ${esDia ? (SM === 1 ? 'repositor no marcó' : 'repositores no marcaron') : (SM === 1 ? 'día sin marcar' : 'días sin marcar')}` : ''}.</span>` : ''}</div></section>
       ${yo ? '' : resumenEquipo(reps, fs)}
       ${supHtml}
       ${yo ? (filas[0] ? `<div class="vs-mis">${esDia ? detDia(filas[0].x) : detRango(filas[0].x, esSem)}</div>` : `<div class="vacio"><b>${esDia ? 'No tenías locales de ruta este día' : 'Todavía no hay visitas tuyas en este período'}</b></div>`)
