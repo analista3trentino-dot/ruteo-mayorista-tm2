@@ -413,7 +413,7 @@
     if (!ui.vMes) ui.vMes = ui.vDia.slice(0, 7);
     const SEMS = [...new Set(DS.map(lunesDe))].slice(-10);
     if (!SEMS.includes(ui.vSem)) ui.vSem = lunesDe(ui.vDia);
-    const modo = ui.vModo || 'dia', esDia = modo === 'dia', esSem = modo === 'semana';
+    const modo = ui.vModo || 'dia', esDia = modo === 'dia', esSem = modo === 'semana', esMes = modo === 'mes';
     const fs = esDia ? [ui.vDia] : esSem ? DS.filter(d => lunesDe(d) === ui.vSem) : DS.filter(d => d.startsWith(ui.vMes));
     const filas = reps.map(p => {
       if (esDia){ const x = delDia(p, ui.vDia), marco = x.horas.visitas > 0; return {p, x, a: marco ? x.si.length : 0, b: marco ? x.toca : 0, sinMarcar: !marco && x.toca ? 1 : 0, fuera: x.fuera.length}; }
@@ -449,9 +449,7 @@
       <section class="vs-res ${tonoV(P)}"><div class="vs-res-t">${esc(titulo)}</div>
         <div class="vs-big"><b>${P == null ? '—' : P + '%'}</b><span>${esDia ? 'cumplimiento del día' : esSem ? 'cumplimiento de la semana' : 'cumplimiento del mes'}</span></div>
         <div class="vs-bar big"><i class="${tonoV(P)}" style="width:${P || 0}%"></i></div>
-        <p class="vs-linea"><b>${A} de ${B}</b> ${esDia ? 'locales de la ruta visitados' : 'visitas de la ruta hechas'}</p>
-        <div class="vs-calc"><b>¿Cómo se calcula?</b> Visitas hechas a locales de su ruta ÷ visitas que le tocaban según la ruta${esDia ? '' : ', sumando los días del período'}. Solo cuentan los días en que el repositor marcó${esDia && enCurso(ui.vDia) ? ' (hoy está en curso)' : ', y no cuenta el día de hoy hasta que termine'}.
-          ${FU || SM ? `<span>Aparte, no suman ni restan: ${FU ? `<b>${FU}</b> ${FU === 1 ? 'visita' : 'visitas'} fuera de ruta` : ''}${FU && SM ? ' · ' : ''}${SM ? `<b>${SM}</b> ${esDia ? (SM === 1 ? 'repositor no marcó' : 'repositores no marcaron') : (SM === 1 ? 'día sin marcar' : 'días sin marcar')}` : ''}.</span>` : ''}</div></section>
+        <p class="vs-linea"><b>${A} de ${B}</b> ${esDia ? 'locales de la ruta visitados' : 'visitas de la ruta hechas'}</p></section>
       ${yo ? '' : resumenEquipo(reps, fs)}
       ${supHtml}
       ${yo ? (filas[0] ? `<div class="vs-mis">${esDia ? detDia(filas[0].x) : detRango(filas[0].x, esSem)}</div>` : `<div class="vacio"><b>${esDia ? 'No tenías locales de ruta este día' : 'Todavía no hay visitas tuyas en este período'}</b></div>`)
