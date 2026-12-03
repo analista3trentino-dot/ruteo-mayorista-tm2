@@ -19,7 +19,7 @@
   const titulo = s => String(s || '').toLowerCase().replace(/(^|[\s.(/-])([a-záéíóúñü])/g, (a, b, c) => b + c.toUpperCase());
   const iniciales = s => String(s || '').split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase();
   const min = h => { const m = String(h || '').match(/(\d{1,2}):(\d{2})/); return m ? +m[1] * 60 + +m[2] : null; };
-  const hm = m => m == null ? '—' : Math.floor(m / 60) + ' h ' + p2(Math.round(m % 60));
+  const hm = m => m == null ? '—' : m < 60 ? Math.round(m) + ' min' : Math.floor(m / 60) + ' h ' + p2(Math.round(m % 60));
   const hora = m => m == null ? '—' : p2(Math.floor(m / 60)) + ':' + p2(Math.round(m % 60));
   const huella = s => { let h = 5381; for (const ch of String(s)) h = ((h << 5) + h + ch.charCodeAt(0)) | 0; return 'k' + (h >>> 0).toString(36); };
   const coincide = (txt, guardada) => { const g = String(guardada || ''); return g.startsWith('h:') ? huella(String(txt).trim()) === g.slice(2) : String(txt).trim() === g; };
@@ -241,7 +241,7 @@
     if (!app){
       app = document.createElement('div'); app.id = 'app'; document.body.appendChild(app);
       app.innerHTML = `<header class="top" id="cab"></header><main id="main"></main>
-        <nav class="tabbar" id="tabs" aria-label="Secciones">${[['hoy', 'Ruta', ICO.hoy], ['cump', 'Cumplimiento', ICO.cump], ['mapa', 'Mapa', ICO.mapa]].map(([k, t, i]) => `<button type="button" class="tabbar-btn" data-tab="${k}">${i.replace('<svg ', '<svg width="22" height="22" ')}<span>${t}</span></button>`).join('')}</nav>`;
+        <nav class="tabbar" id="tabs" aria-label="Secciones">${[['hoy', 'Ruta', ICO.hoy], ['vis', 'Visitas', ICO.cump], ['mapa', 'Mapa', ICO.mapa]].map(([k, t, i]) => `<button type="button" class="tabbar-btn" data-tab="${k}">${i.replace('<svg ', '<svg width="22" height="22" ')}<span>${t}</span></button>`).join('')}</nav>`;
       $('tabs').querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { ui.tab = b.dataset.tab; window.scrollTo(0, 0); pintar(); });
     }
     $('tabs').querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === ui.tab));
@@ -256,7 +256,7 @@
     if ($('cabXls')) $('cabXls').onclick = () => { if (!Ficha.excelEquipo(visibles(), S.rol === 'sup' ? SUPERVISORAS[S.id].nombre : 'TM2')) alert('Falta subir el Excel de Marcas Foco o el de ventas.'); };
     const main = $('main');
     main.className = 'vista-' + ui.tab;
-    if (ui.tab === 'hoy') vistaHoy(main); else if (ui.tab === 'cump') vistaCump(main); else vistaMapa(main);
+    if (ui.tab === 'hoy') vistaRuta(main); else if (ui.tab === 'vis') vistaVisitas(main); else vistaMapa(main);
   }
   function confirmarSalir(){ return window.confirm('¿Cerrar sesión en este celular?'); }
 
@@ -267,141 +267,192 @@
     const r = tam / 2 - 4, c = 2 * Math.PI * r, v = p == null ? 0 : Math.max(0, Math.min(100, p));
     return `<svg class="anillo ${tono(p)}" width="${tam}" height="${tam}" viewBox="0 0 ${tam} ${tam}"><circle cx="${tam / 2}" cy="${tam / 2}" r="${r}" class="a-f"/><circle cx="${tam / 2}" cy="${tam / 2}" r="${r}" class="a-v" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - v / 100)}" transform="rotate(-90 ${tam / 2} ${tam / 2})"/><text x="50%" y="54%" text-anchor="middle" dominant-baseline="middle">${p == null ? '–' : p + '%'}</text></svg>`;
   }
-  // resumen de un día para el selector de fechas: "3/3" con color, o "—" si todavía no hay marcaciones
-  function resDia(reps, f){
-    let prog = 0, hechas = 0;
-    reps.forEach(p => programados(p, f).forEach(c => { prog++; if (estado(p, c, f).ok) hechas++; }));
-    if (!prog) return {t: 'libre', txt: 'Libre'};
-    if (!(ULT && f <= ULT)) return {t: 'pend', txt: prog + (prog === 1 ? ' visita' : ' visitas')};
-    return {t: tono(Math.round(hechas / prog * 100)), txt: hechas + '/' + prog};
-  }
-  function vistaHoy(main){
-    const reps = visibles(), sem = lunesDe(ui.dia);
-    const dias = [0, 1, 2, 3, 4, 5].map(i => masDias(sem, i));
-    let prog = 0, hechas = 0;
-    reps.forEach(p => programados(p, ui.dia).forEach(c => { prog++; if (estado(p, c, ui.dia).ok) hechas++; }));
-    const cargado = ULT && ui.dia <= ULT, pct = cargado && prog ? Math.round(hechas / prog * 100) : null;
-    const yo = S.rol === 'rep';
+  // ==================================================================
+  //  RUTA (como en TR1): día de la semana, buscador y tarjeta por repositor
+  // ==================================================================
+  const ICO_BUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
+  const DIAS_RUTA = [1, 2, 3, 4, 5, 6];
+  // fecha (de esta semana) que corresponde a un día de la semana
+  const fechaDe = wd => masDias(lunesDe(deIso(HOY).getDay() === 0 ? masDias(HOY, 1) : HOY), wd - 1);
+  const normq = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  function vistaRuta(main){
+    const reps = visibles(), yo = S.rol === 'rep';
+    if (ui.rDia == null) ui.rDia = deIso(HOY).getDay() === 0 ? 1 : deIso(HOY).getDay();
+    const f = fechaDe(ui.rDia), q = normq(ui.q);
+    const cuenta = wd => reps.reduce((t, p) => t + p.cl.filter(c => c.dias.has(wd)).length, 0);
+    const lista = reps.map(p => ({p, cl: p.cl.filter(c => c.dias.has(ui.rDia) && (!q || normq(c.nombre + ' ' + c.ciudad + ' ' + c.sub).includes(q)))}))
+      .filter(x => x.cl.length || (!q && yo));
+    const tot = lista.reduce((t, x) => t + x.cl.length, 0);
+    const marcado = (p, c) => { const v = (p.dias.get(f) || new Map()).get(c.sub); return v || null; };
     main.innerHTML = `
-      <section class="dias">
-        <div class="dias-cab">
-          <button type="button" class="dias-fl" data-sem="-7" aria-label="Semana anterior">${ICO.chev}</button>
-          <div><small>Elegí el día de la ruta</small><b>Semana del ${deIso(sem).getDate()}/${deIso(sem).getMonth() + 1} al ${deIso(masDias(sem, 5)).getDate()}/${deIso(masDias(sem, 5)).getMonth() + 1}</b></div>
-          <button type="button" class="dias-fl der" data-sem="7" aria-label="Semana siguiente">${ICO.chev}</button>
-        </div>
-        <div class="dias-fila">${dias.map(f => { const d = deIso(f), r = resDia(reps, f); return `<button type="button" data-dia="${f}" class="dia ${f === ui.dia ? 'on' : ''} ${r.t}">${f === HOY ? '<span class="dia-hoy">Hoy</span>' : ''}<small>${DIA_C[d.getDay()]}</small><b>${d.getDate()}</b><em>${r.txt}</em></button>`; }).join('')}</div>
-        <p class="dias-ley"><span><i class="bien"></i>Cumplió</span><span><i class="medio"></i>Regular</span><span><i class="mal"></i>Faltaron visitas</span><span><i class="pend"></i>Sin marcaciones aún</span></p>
-      </section>
-      <section class="res ${cargado ? tono(pct) : 'pend'}">
-        <div class="res-tx"><small>${ui.dia === HOY ? 'Hoy · ' + largo(ui.dia) : ui.dia === masDias(HOY, -1) ? 'Ayer · ' + largo(ui.dia) : 'Ruta del ' + largo(ui.dia)}</small>
-          <b>${prog ? (cargado ? `${hechas} de ${prog} visitas marcadas` : `${prog} ${prog === 1 ? 'visita programada' : 'visitas programadas'}`) : 'Sin ruta este día'}</b>
-          <span>${cargado ? (pct >= 90 ? '¡Excelente cumplimiento!' : pct >= 70 ? 'Buen día, se puede mejorar.' : 'Hubo visitas sin marcar.') : ULT ? `Las marcaciones llegan hasta el ${corto(ULT)}.` : 'Todavía no se subieron marcaciones.'}</span></div>
-        ${cargado ? anillo(pct, 64) : `<span class="res-ic">${ICO.reloj}</span>`}
-      </section>
-      ${!cargado && ULT && ui.dia > ULT ? `<button type="button" class="ir-ult" data-dia="${ULT}">Ver el último día con marcaciones · ${corto(ULT)} ${ICO.chev}</button>` : ''}
-      <div class="reps">${reps.map(p => tarjetaRep(p, yo)).join('') || '<p class="vacio">No hay repositores para mostrar.</p>'}</div>`;
-    main.querySelectorAll('[data-dia]').forEach(b => b.onclick = () => { ui.dia = b.dataset.dia; pintar(); });
-    main.querySelectorAll('[data-sem]').forEach(b => b.onclick = () => { ui.dia = masDias(ui.dia, +b.dataset.sem); pintar(); });
+      <div class="rt-bus"><span>${ICO_BUS}</span><input id="rtQ" type="search" placeholder="Cliente o ciudad" value="${esc(ui.q || '')}" autocomplete="off"></div>
+      <div class="rt-pills">${DIAS_RUTA.map(wd => `<button type="button" data-wd="${wd}" class="${wd === ui.rDia ? 'on' : ''}">${fechaDe(wd) === HOY ? '<i></i>Hoy' : DIA_C[wd]}<em>${cuenta(wd)}</em></button>`).join('')}</div>
+      <p class="rt-tot">${fechaDe(ui.rDia) === HOY ? 'Hoy' : DIA_L[ui.rDia].replace(/^./, x => x.toUpperCase()) + ' ' + deIso(f).getDate()}: <b>${tot}</b> ${tot === 1 ? 'local' : 'locales'}${yo ? '' : ` en <b>${lista.length}</b> ${lista.length === 1 ? 'repositor' : 'repositores'}`}</p>
+      <div class="rt-lista">${lista.map((x, k) => {
+        const p = x.p, ab = yo || !!q || ui.abiertos.has(p.vc);
+        const hechos = x.cl.filter(c => marcado(p, c)).length;
+        return `<article class="rt-card ${ab ? 'open' : ''}" style="--c:${p.color}; animation-delay:${Math.min(k, 12) * 25}ms">
+          <button type="button" class="rt-head" ${yo ? '' : `data-rep="${p.vc}"`}>
+            <span class="rt-av">${esc(iniciales(p.nombre))}</span>
+            <span class="rt-info"><small>${p.vc}${S.rol === 'gen' && p.sup ? ' · ' + esc(SUPERVISORAS[p.sup] ? SUPERVISORAS[p.sup].nombre.split(' ')[0] : p.sup) : ''}</small><b>${esc(p.nombre)}</b><span>${esc(p.zona || '')}</span></span>
+            <span class="rt-n"><b>${x.cl.length}</b><small>${x.cl.length === 1 ? 'local' : 'locales'}</small>${f <= (ULT || '') && hechos ? `<em>${hechos} marcados</em>` : ''}</span>
+            ${yo ? '' : `<span class="rt-chev">${ICO.chev}</span>`}
+          </button>
+          ${ab ? `<div class="rt-body">${x.cl.map(c => {
+            const v = marcado(p, c), dd = DIAS_RUTA.filter(d => c.dias.has(d)).map(d => d === ui.rDia ? `<b>${DIA_C[d]}</b>` : DIA_C[d]).join(', ');
+            const ir = c.gps ? `<a class="rt-go" href="https://www.google.com/maps/dir/?api=1&destination=${c.gps[0]},${c.gps[1]}" target="_blank" rel="noopener">${ICO.ir}<span>Ir</span></a>` : '<span class="rt-nogps">Sin GPS</span>';
+            return `<div class="rt-cli ${v ? 'hecho' : ''}"><div class="rt-cb"><b>${esc(c.nombre)}</b><small>${esc(c.ciudad)} · ${dd}${v ? ` · <span class="rt-ok">✓ marcado ${hora(v.e)}${v.s != null ? '–' + hora(v.s) : ''}</span>` : ''}</small></div>
+              <div class="rt-acts"><button type="button" class="rt-fi" data-ficha="${p.vc}|${p.cl.indexOf(c)}">★<span>Ficha</span></button>${ir}</div></div>`;
+          }).join('') || '<p class="vacio">Sin locales este día.</p>'}${yo ? '' : `<button type="button" class="rt-cerrar" data-rep="${p.vc}">Cerrar</button>`}</div>` : ''}
+        </article>`;
+      }).join('') || `<div class="vacio">${q ? 'Ningún local coincide con la búsqueda.' : 'Nadie tiene ruta este día.'}</div>`}</div>`;
+    const inp = $('rtQ');
+    inp.oninput = () => { ui.q = inp.value; const pos = inp.selectionStart; pintar(); const n = $('rtQ'); n.focus(); try { n.setSelectionRange(pos, pos); } catch(e){} };
+    main.querySelectorAll('[data-wd]').forEach(b => b.onclick = () => { ui.rDia = +b.dataset.wd; pintar(); });
+    main.querySelectorAll('[data-rep]').forEach(b => b.onclick = () => { const k = b.dataset.rep; ui.abiertos.has(k) ? ui.abiertos.delete(k) : ui.abiertos.add(k); pintar(); });
     main.querySelectorAll('[data-ficha]').forEach(b => b.onclick = () => { const [vc, i] = b.dataset.ficha.split('|'); const p = REP.get(vc); if (window.Ficha) Ficha.abrir(p, p.cl[+i], {sup: S.rol !== 'rep'}); });
-    main.querySelectorAll('[data-rep]').forEach(b => b.onclick = () => { const k = b.dataset.rep; ui.abiertos.has(k) ? ui.abiertos.delete(k) : ui.abiertos.add(k); b.closest('.rep').classList.toggle('abierto'); });
-  }
-  function tarjetaRep(p, yo){
-    const pr = programados(p, ui.dia), cargado = ULT && ui.dia <= ULT;
-    const hechas = pr.filter(c => estado(p, c, ui.dia).ok).length, pct = cargado && pr.length ? Math.round(hechas / pr.length * 100) : null;
-    const dm = p.dias.get(ui.dia) || new Map();
-    const extra = [...dm.values()].filter(v => !v.c || !v.c.dias.has(deIso(ui.dia).getDay()));
-    const abierto = yo || ui.abiertos.has(p.vc);
-    const filas = pr.map(c => {
-      const e = estado(p, c, ui.dia);
-      const st = e.ok ? `<span class="st ok">${ICO.ok}${hora(e.v.e)}${e.v.s != null ? ' → ' + hora(e.v.s) : ''}</span>` : e.pend ? `<span class="st pend">${ICO.reloj}Pendiente</span>` : `<span class="st no">${ICO.x}Sin marcación</span>`;
-      const dur = e.ok && e.v.e != null && e.v.s != null && e.v.s > e.v.e ? `<small class="dur">${hm(e.v.s - e.v.e)} en el local</small>` : '';
-      const ir = c.gps ? `<a class="ir" href="https://www.google.com/maps/dir/?api=1&destination=${c.gps[0]},${c.gps[1]}" target="_blank" rel="noopener" aria-label="Cómo llegar">${ICO.ir}</a>` : '';
-      return `<li class="${e.ok ? 'ok' : e.pend ? 'pend' : 'no'}"><button type="button" class="cl-tx" data-ficha="${p.vc}|${p.cl.indexOf(c)}"><b>${esc(c.nombre)}</b><small>${esc(c.ciudad)}</small>${dur}<em class="cl-fi">★ Ficha del cliente</em></button>${st}${ir}</li>`;
-    }).join('');
-    const ext = extra.map(v => `<li class="fuera"><div class="cl-tx"><b>${esc(v.nombre)}</b><small>Fuera de ruta</small></div><span class="st ok">${ICO.ok}${hora(v.e)}${v.s != null ? ' → ' + hora(v.s) : ''}</span></li>`).join('');
-    const quien = [...new Set([...dm.values()].flatMap(v => [...v.quien]))].filter(q => q && q !== p.nombre);
-    return `<article class="rep ${abierto ? 'abierto' : ''}" style="--c:${p.color}">
-      <button type="button" class="rep-cab" ${yo ? '' : `data-rep="${p.vc}"`}>
-        <span class="av">${esc(iniciales(p.nombre))}</span>
-        <span class="rep-tx"><b>${esc(p.nombre)}</b><small>${p.vc}${p.zona ? ' · ' + esc(p.zona) : ''}</small></span>
-        ${pr.length ? (cargado ? anillo(pct, 44) : `<span class="rep-n">${pr.length}<small>${pr.length === 1 ? 'local' : 'locales'}</small></span>`) : '<span class="rep-libre">Libre</span>'}
-        ${yo ? '' : `<span class="rep-chev">${ICO.chev}</span>`}
-      </button>
-      <div class="rep-det"><ul>${filas || '<li class="vacio">Sin locales programados este día.</li>'}${ext}</ul>${quien.length ? `<p class="rep-quien">Marcó: ${esc(quien.join(', '))}</p>` : ''}</div>
-    </article>`;
   }
 
-  // ------------------------------------------------------------------
-  //  Cumplimiento (semana / mes)
-  // ------------------------------------------------------------------
-  function fechasDe(modo, clave){
-    if (!ULT) return [];
-    let a, b;
-    if (modo === 'semana'){ a = clave; b = masDias(clave, 5); }
-    else { a = clave + '-01'; const d = deIso(a); d.setMonth(d.getMonth() + 1); d.setDate(0); b = iso(d); }
-    if (b > ULT) b = ULT; if (a < PRIM) a = PRIM;
-    const out = []; for (let f = a; f <= b; f = masDias(f, 1)) if (deIso(f).getDay() !== 0) out.push(f);
-    return out;
+  // ==================================================================
+  //  VISITAS (control, como en TR1): Día / Semana / Mes
+  // ==================================================================
+  const H_SALIDA = typeof HORA_SALIDA !== 'undefined' ? HORA_SALIDA : '16:00';
+  const enCurso = d => d === HOY && new Date().getHours() < 17;
+  const pctN = (a, b) => b ? Math.round(a / b * 100) : null;
+  const tonoV = p => p == null ? '' : p >= 90 ? 'bien' : p >= 70 ? 'medio' : 'mal';
+  const dmC = s => +s.slice(8) + '/' + +s.slice(5, 7);
+  const DATES = () => [...new Set((D.marcas || []).map(m => m.f))].sort();
+  // un repositor en un día: visitados, no visitados, fuera de ruta y horas
+  function delDia(p, f){
+    const dm = p.dias.get(f) || new Map(), wd = deIso(f).getDay();
+    const pr = p.cl.filter(c => c.dias.has(wd));
+    const si = pr.filter(c => dm.has(c.sub)).map(c => ({c, v: dm.get(c.sub)}));
+    const no = pr.filter(c => !dm.has(c.sub)).map(c => ({c}));
+    const fuera = [...dm.values()].filter(v => !v.c || !v.c.dias.has(wd)).map(v => ({nombre: v.nombre, v}));
+    let ini = null, fin = null, enCli = 0;
+    dm.forEach(v => { if (v.e != null && (ini == null || v.e < ini)) ini = v.e; const x = v.s != null ? v.s : v.e; if (x != null && (fin == null || x > fin)) fin = x; if (v.e != null && v.s != null && v.s > v.e) enCli += v.s - v.e; });
+    return {toca: pr.length, si, no, fuera, horas: {visitas: dm.size, ini, fin, jornada: ini != null && fin != null && fin > ini ? fin - ini : 0, enCli}};
   }
-  function vistaCump(main){
-    const reps = visibles();
-    const sems = []; if (ULT) for (let l = lunesDe(ULT); l >= lunesDe(PRIM); l = masDias(l, -7)) sems.push(l);
-    const meses = [...new Set((D.marcas || []).map(m => m.f.slice(0, 7)))].sort().reverse();
-    if (!sems.includes(ui.sem)) ui.sem = sems[0] || ''; if (!meses.includes(ui.mes)) ui.mes = meses[0] || '';
-    const fechas = fechasDe(ui.modo, ui.modo === 'semana' ? ui.sem : ui.mes);
-    const rs = reps.map(p => ({p, r: resumen(p, fechas)})).filter(x => x.r.prog || x.r.jornadas);
-    const tot = rs.reduce((a, x) => ({prog: a.prog + x.r.prog, hechas: a.hechas + x.r.hechas, tarde: a.tarde + x.r.tarde, jor: a.jor + x.r.jornadas, min: a.min + (x.r.horasDia || 0) * x.r.jornadas}), {prog: 0, hechas: 0, tarde: 0, jor: 0, min: 0});
-    const pct = tot.prog ? Math.round(tot.hechas / tot.prog * 100) : null;
-    const rango = fechas.length ? (fechas.length === 1 ? largo(fechas[0]) : `del ${corto(fechas[0])} al ${corto(fechas[fechas.length - 1])}`) : '';
-    const yo = S.rol === 'rep';
-    rs.sort((a, b) => (b.r.pct ?? -1) - (a.r.pct ?? -1));
-    // por supervisora (vista general)
-    const porSup = S.rol === 'gen' ? Object.keys(SUPERVISORAS).map(k => { const xs = rs.filter(x => x.p.sup === k), pr = xs.reduce((a, x) => a + x.r.prog, 0), he = xs.reduce((a, x) => a + x.r.hechas, 0); return {k, pct: pr ? Math.round(he / pr * 100) : null, n: xs.length}; }) : [];
-    main.innerHTML = `
-      <div class="seg"><button type="button" data-modo="semana" class="${ui.modo === 'semana' ? 'on' : ''}">Semana</button><button type="button" data-modo="mes" class="${ui.modo === 'mes' ? 'on' : ''}">Mes</button></div>
-      <div class="chips">${ui.modo === 'semana'
-        ? sems.slice(0, 8).map(l => `<button type="button" data-semc="${l}" class="${l === ui.sem ? 'on' : ''}">${l === lunesDe(HOY) ? 'Esta semana' : l === masDias(lunesDe(HOY), -7) ? 'Semana pasada' : 'Sem. ' + corto(l).slice(4)}</button>`).join('')
-        : meses.map(m => `<button type="button" data-mes="${m}" class="${m === ui.mes ? 'on' : ''}">${mesNom(m)}</button>`).join('')}</div>
-      ${!fechas.length ? '<p class="vacio">Todavía no hay marcaciones para este período.</p>' : `
-      <section class="kpi ${tono(pct)}">
-        <div class="kpi-big">${anillo(pct, 112)}<div><small>${yo ? 'Tu cumplimiento' : 'Cumplimiento del equipo'}</small><b>${tot.hechas} <span>de ${tot.prog} visitas</span></b><em>${esc(rango)}</em></div></div>
-        <div class="kpi-mini">
-          <div><b>${tot.jor ? hm(tot.min / tot.jor) : '—'}</b><small>promedio por jornada</small></div>
-          <div><b>${tot.jor}</b><small>jornadas trabajadas</small></div>
-          <div class="${tot.tarde ? 'alerta' : ''}"><b>${tot.tarde}</b><small>llegadas después de las ${HORA_ENTRADA}</small></div>
-        </div>
-      </section>
-      ${porSup.length ? `<div class="sups">${porSup.map(x => `<div class="sup"><b>${esc(SUPERVISORAS[x.k].nombre)}</b><small>${x.k} · ${x.n} repositores</small>${anillo(x.pct, 52)}</div>`).join('')}</div>` : ''}
-      <h3 class="sub">${yo ? 'Tus días' : 'Ranking del equipo'}</h3>
-      ${yo ? calendario(rs[0] && rs[0].p, fechas) : `<ol class="rank">${rs.map((x, i) => `<li style="--c:${x.p.color}" data-ver="${x.p.vc}">
-          <span class="rk-n">${i + 1}</span><span class="av">${esc(iniciales(x.p.nombre))}</span>
-          <span class="rk-tx"><b>${esc(x.p.nombre)}</b><small>${x.r.hechas}/${x.r.prog} visitas · ${x.r.horasDia != null ? hm(x.r.horasDia) + ' por día' : 'sin jornadas'}${x.r.entrada != null ? ' · entra ' + hora(x.r.entrada) : ''}</small>
-          <i class="bar"><i class="${tono(x.r.pct)}" style="width:${x.r.pct || 0}%"></i></i></span>
-          <span class="rk-p ${tono(x.r.pct)}">${x.r.pct == null ? '—' : x.r.pct + '%'}</span></li>`).join('')}</ol>`}`}`;
-    main.querySelectorAll('[data-modo]').forEach(b => b.onclick = () => { ui.modo = b.dataset.modo; pintar(); });
-    main.querySelectorAll('[data-semc]').forEach(b => b.onclick = () => { ui.sem = b.dataset.semc; pintar(); });
-    main.querySelectorAll('[data-mes]').forEach(b => b.onclick = () => { ui.mes = b.dataset.mes; pintar(); });
-    main.querySelectorAll('[data-ver]').forEach(b => b.onclick = () => detalleRep(REP.get(b.dataset.ver), fechas, rango));
+  function delRango(p, fs){
+    const porCli = new Map(); let prog = 0, hechas = 0, dias = 0, jor = 0, en = 0;
+    fs.forEach(f => {
+      const x = delDia(p, f);
+      if (x.horas.visitas && !enCurso(f)){ dias++; jor += x.horas.jornada; en += x.horas.enCli; }
+      x.si.forEach(o => { const r = porCli.get(o.c.sub) || {c: o.c, p: 0, h: 0}; r.p++; r.h++; porCli.set(o.c.sub, r); });
+      x.no.forEach(o => { const r = porCli.get(o.c.sub) || {c: o.c, p: 0, h: 0}; r.p++; porCli.set(o.c.sub, r); });
+      prog += x.toca; hechas += x.si.length;
+    });
+    const lista = [...porCli.values()];
+    return {prog, hechas, cli: lista.length, cliVis: lista.filter(r => r.h).length, lista, horasMes: {dias, jor, en}};
   }
-  // Calendario de un repositor: cada día con su resultado
-  function calendario(p, fechas){
-    if (!p) return '<p class="vacio">Sin datos.</p>';
-    return `<div class="cal">${fechas.map(f => {
-      const pr = programados(p, f), dm = p.dias.get(f) || new Map(), h = pr.filter(c => dm.has(c.sub)).length;
-      let e = null, s = null; dm.forEach(v => { if (v.e != null && (e == null || v.e < e)) e = v.e; if (v.s != null && (s == null || v.s > s)) s = v.s; });
-      const t = pr.length ? (h === pr.length ? 'bien' : h ? 'medio' : 'mal') : (dm.size ? 'bien' : 'gris');
-      return `<div class="cal-d ${t}"><small>${DIA_C[deIso(f).getDay()]}</small><b>${deIso(f).getDate()}</b><span>${pr.length ? h + '/' + pr.length : dm.size ? 'extra' : 'libre'}</span>${e != null ? `<em>${hora(e)}${s != null ? '–' + hora(s) : ''}</em>` : ''}</div>`;
-    }).join('')}</div>`;
+  const filaC = (nom, der, cls, sub) => `<div class="vs-cli"><div class="vs-cli-n">${esc(nom)}${sub ? `<small>${esc(sub)}</small>` : ''}</div>${der ? `<span class="vs-h ${cls || ''}">${esc(der)}</span>` : ''}</div>`;
+  function horasHtml(h){
+    if (!h || !h.visitas) return '';
+    return `<div class="vs-horas"><span><b>${hora(h.ini)} a ${hora(h.fin)}</b><small>jornada</small></span><span><b>${hm(h.jornada)}</b><small>trabajadas</small></span><span><b>${hm(h.enCli)}</b><small>en los locales</small></span></div>`;
   }
-  function detalleRep(p, fechas, rango){
-    const r = resumen(p, fechas);
-    const h = document.createElement('div'); h.className = 'hj det';
-    h.innerHTML = `<div class="hj-in" style="--c:${p.color}"><div class="det-cab"><span class="av">${esc(iniciales(p.nombre))}</span><div><b>${esc(p.nombre)}</b><small>${p.vc}${p.zona ? ' · ' + esc(p.zona) : ''} · ${esc(rango)}</small></div>${anillo(r.pct, 56)}</div>
-      <div class="det-k"><div><b>${r.hechas}/${r.prog}</b><small>visitas</small></div><div><b>${hm(r.horasDia)}</b><small>por jornada</small></div><div><b>${hora(r.entrada)}</b><small>entrada promedio</small></div><div class="${r.tarde ? 'alerta' : ''}"><b>${r.tarde}</b><small>llegadas tarde</small></div></div>
-      ${calendario(p, fechas)}<button type="button">Cerrar</button></div>`;
-    document.body.appendChild(h); requestAnimationFrame(() => h.classList.add('in'));
-    const cerrar = () => { h.classList.remove('in'); setTimeout(() => h.remove(), 250); };
-    h.querySelector('button').onclick = cerrar; h.onclick = e => { if (e.target === h) cerrar(); };
+  function detDia(x){
+    let h = horasHtml(x.horas);
+    h += `<div class="vs-sec no">No visitados <b>${x.no.length}</b></div>`;
+    h += x.no.length ? x.no.map(o => filaC(o.c.nombre, '', '', o.c.ciudad)).join('') : '<p class="vs-nada">Visitó todos los locales que le tocaban.</p>';
+    h += `<div class="vs-sec si">Visitados <b>${x.si.length}</b><small>Hora</small></div>`;
+    const ord = (a, b) => (a.v.e ?? 9999) - (b.v.e ?? 9999);
+    h += x.si.length ? x.si.slice().sort(ord).map(o => filaC(o.c.nombre, hora(o.v.e) + (o.v.s != null ? '–' + hora(o.v.s) : ''), 'ok', o.c.ciudad)).join('') : '<p class="vs-nada">Ninguno.</p>';
+    if (x.fuera.length) h += `<div class="vs-sec fu">Fuera de su ruta <b>${x.fuera.length}</b><small>Hora</small></div>` + x.fuera.slice().sort(ord).map(o => filaC(o.nombre, hora(o.v.e), '')).join('');
+    return h;
+  }
+  function detRango(x, esSem){
+    const hm_ = x.horasMes;
+    let h = hm_.dias ? `<div class="vs-horas"><span><b>${hm_.dias}</b><small>días trabajados</small></span><span><b>${hm(hm_.jor / hm_.dias)}</b><small>por día</small></span><span><b>${hm(hm_.en / hm_.dias)}</b><small>en locales por día</small></span></div>` : '';
+    const porN = (a, b) => a.c.nombre.localeCompare(b.c.nombre, 'es');
+    const nunca = x.lista.filter(r => !r.h).sort(porN), faltan = x.lista.filter(r => r.h && r.h < r.p).sort((a, b) => (b.p - b.h) - (a.p - a.h) || porN(a, b));
+    const ok = x.lista.filter(r => r.h >= r.p).length;
+    h += `<div class="vs-sec no">Sin ninguna visita <b>${nunca.length}</b></div>`;
+    h += nunca.length ? nunca.map(r => filaC(r.c.nombre, `0 de ${r.p}`, 'mal', r.c.ciudad)).join('') : `<p class="vs-nada">Todos sus locales tuvieron al menos una visita ${esSem ? 'en la semana' : 'en el mes'}.</p>`;
+    if (faltan.length) h += `<div class="vs-sec ot">Con visitas de menos <b>${faltan.length}</b><small>Hechas</small></div>` + faltan.map(r => filaC(r.c.nombre, `${r.h} de ${r.p}`, 'medio', r.c.ciudad)).join('');
+    h += `<p class="vs-nada">${ok} ${ok === 1 ? 'local tuvo' : 'locales tuvieron'} todas sus visitas.</p>`;
+    return h;
+  }
+  // Resumen del equipo: llegadas tarde, salidas temprano, rutas incompletas, sin marcar, fuera de ruta
+  function resumenEquipo(reps, fs){
+    const lim = min(HORA_ENTRADA), sal = min(H_SALIDA), dias = fs.filter(f => !enCurso(f));
+    const g = {tarde: new Map(), temprano: new Map(), incompleta: new Map(), sinMarcar: new Map(), fuera: new Map()};
+    const suma = (m, p, n) => m.set(p, (m.get(p) || 0) + (n || 1));
+    reps.forEach(p => dias.forEach(f => {
+      const x = delDia(p, f);
+      if (!x.toca && !x.horas.visitas) return;
+      if (x.toca && !x.horas.visitas){ suma(g.sinMarcar, p); return; }
+      if (lim != null && x.horas.ini != null && x.horas.ini > lim + 5) suma(g.tarde, p);
+      if (sal != null && x.horas.fin != null && x.horas.fin < sal) suma(g.temprano, p);
+      if (x.toca && x.si.length / x.toca < 0.8) suma(g.incompleta, p);
+      if (x.fuera.length) suma(g.fuera, p, x.fuera.length);
+    }));
+    const uno = dias.length === 1;
+    const nombres = (m, unidad) => [...m.entries()].sort((a, b) => b[1] - a[1]).map(([p, n]) => esc(String(p.nombre).split(' ').slice(0, 2).join(' ')) + (uno && unidad !== 'loc' ? '' : ` (${n}${unidad === 'loc' ? '' : n === 1 ? ' día' : ' días'})`)).join(', ');
+    const fila = (ic, tit, m, bien, unidad) => {
+      const n = m.size;
+      return `<details class="vs-rf ${n ? 'hay' : ''}" ${n ? '' : 'data-vacio'}><summary><span class="vs-rf-ic">${ic}</span><span class="vs-rf-t"><b>${tit}</b><small>${n ? nombres(m, unidad) : bien}</small></span><span class="vs-rf-n">${n}</span></summary></details>`;
+    };
+    return `<section class="vs-resumen"><div class="vs-rt"><span class="vs-dot"></span><div><b>Resumen ${uno ? 'del ' + largo(dias[0]) : dias.length ? 'del período' : ''}</b><small>${reps.length} repositores${uno ? '' : ' · cantidad de días entre paréntesis'}</small></div></div>
+      ${fila('⏰', `Llegaron tarde (después de las ${HORA_ENTRADA})`, g.tarde, 'Todos llegaron a horario')}
+      ${fila('🏃', `Salieron temprano (antes de las ${H_SALIDA})`, g.temprano, 'Nadie salió temprano')}
+      ${fila('🚶', 'No completaron la ruta (menos del 80%)', g.incompleta, 'Todos completaron la ruta')}
+      ${fila('📵', 'No marcaron visitas', g.sinMarcar, 'Todos marcaron')}
+      ${fila('📍', 'Visitaron locales fuera de su ruta', g.fuera, 'Nadie visitó fuera de ruta', 'loc')}
+      <p class="vs-nota">Llegada = primera marcación del día · salida = última marcación.</p></section>`;
+  }
+  function vistaVisitas(main){
+    const reps = visibles(), yo = S.rol === 'rep', DS = DATES();
+    if (!DS.length){ main.innerHTML = '<div class="vacio"><b>Todavía no hay marcaciones para mostrar.</b></div>'; return; }
+    const ult = DS[DS.length - 1], ultOk = enCurso(ult) && DS.length > 1 ? DS[DS.length - 2] : ult;
+    if (!ui.vDia || !DS.includes(ui.vDia)) ui.vDia = ultOk;
+    if (!ui.vMes) ui.vMes = ui.vDia.slice(0, 7);
+    const SEMS = [...new Set(DS.map(lunesDe))].slice(-10);
+    if (!SEMS.includes(ui.vSem)) ui.vSem = lunesDe(ui.vDia);
+    const modo = ui.vModo || 'dia', esDia = modo === 'dia', esSem = modo === 'semana';
+    const fs = esDia ? [ui.vDia] : esSem ? DS.filter(d => lunesDe(d) === ui.vSem) : DS.filter(d => d.startsWith(ui.vMes));
+    const filas = reps.map(p => {
+      if (esDia){ const x = delDia(p, ui.vDia); return {p, x, a: x.si.length, b: x.toca}; }
+      const x = delRango(p, fs); return {p, x, a: x.hechas, b: x.prog};
+    }).filter(f => f.b || (esDia && f.x.horas.visitas));
+    const A = filas.reduce((t, f) => t + f.a, 0), B = filas.reduce((t, f) => t + f.b, 0), P = pctN(A, B);
+    const ms = [...new Set(DS.map(d => d.slice(0, 7)))];
+    const finSem = l => masDias(l, 5);
+    const titulo = esDia ? largo(ui.vDia).replace(/^./, x => x.toUpperCase()) + (enCurso(ui.vDia) ? ' (en curso)' : '')
+      : esSem ? `Semana del ${dmC(ui.vSem)} al ${dmC(finSem(ui.vSem))}` : `${mesNom(ui.vMes)}, hasta el ${dmC(fs[fs.length - 1] || ui.vDia)}`;
+    const chips = esDia ? DS.filter(d => d.startsWith(ui.vMes)).slice().reverse().map(d => `<button type="button" class="vs-chip ${d === ui.vDia ? 'on' : ''} ${enCurso(d) ? 'curso' : ''}" data-vdia="${d}"><small>${enCurso(d) ? 'en curso' : DIA_C[deIso(d).getDay()]}</small><b>${+d.slice(8)}</b></button>`).join('')
+      : esSem ? SEMS.slice().reverse().map(l => `<button type="button" class="vs-chip sem ${l === ui.vSem ? 'on' : ''}" data-vsem="${l}"><small>${l === lunesDe(HOY) ? 'Esta semana' : 'Semana'}</small><b>${dmC(l)} – ${dmC(finSem(l))}</b></button>`).join('') : '';
+    // supervisoras (vista general)
+    const supHtml = S.rol === 'gen' ? `<div class="vs-sups">${Object.keys(SUPERVISORAS).map(k => { const xs = filas.filter(f => f.p.sup === k), q = pctN(xs.reduce((t, f) => t + f.a, 0), xs.reduce((t, f) => t + f.b, 0)); return `<div class="vs-sup"><span>${esc(SUPERVISORAS[k].nombre)} <small>${k}</small></span><span class="vs-bar"><i class="${tonoV(q)}" style="width:${q || 0}%"></i></span><b class="${tonoV(q)}">${q == null ? '—' : q + '%'}</b></div>`; }).join('')}</div>` : '';
+    const ord = filas.slice().sort((x, y) => (pctN(x.a, x.b) ?? 101) - (pctN(y.a, y.b) ?? 101) || x.p.vc.localeCompare(y.p.vc));
+    const lista = ord.map(f => {
+      const q = pctN(f.a, f.b), ab = ui.abiertos.has('v' + f.p.vc);
+      const sub = esDia ? `${f.a} de ${f.b} locales${f.x.horas.jornada ? ' · ' + hm(f.x.horas.jornada) + ' trabajadas' : ''}${f.x.fuera.length ? ' · ' + f.x.fuera.length + ' fuera de ruta' : ''}` : `${f.a} de ${f.b} visitas · ${f.x.cliVis} de ${f.x.cli} locales`;
+      return `<article class="vs-v ${ab ? 'open' : ''}" style="--c:${f.p.color}"><button type="button" class="vs-v-head" data-vrep="${f.p.vc}">
+          <span class="vs-v-av">${esc(iniciales(f.p.nombre))}</span>
+          <span class="vs-v-info"><b>${esc(f.p.nombre)}</b><small>${f.p.vc} · ${sub}</small></span>
+          <b class="vs-v-p ${tonoV(q)}">${q == null ? '—' : q + '%'}</b></button>
+        ${ab ? `<div class="vs-v-body">${esDia ? detDia(f.x) : detRango(f.x, esSem)}</div>` : ''}</article>`;
+    }).join('');
+    main.innerHTML = `<div class="vs-wrap">
+      <div class="vs-head"><div><h2>${yo ? 'Tus visitas' : 'Visitas'}</h2><p>Datos hasta el ${largo(ultOk)}</p></div>
+        <div class="vs-seg">${[['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes']].map(([k, t]) => `<button type="button" data-vmodo="${k}" class="${modo === k ? 'on' : ''}">${t}</button>`).join('')}</div></div>
+      ${ms.length > 1 && !esSem ? `<div class="vs-meses">${ms.map(m => `<button type="button" data-vmes="${m}" class="${m === ui.vMes ? 'on' : ''}">${mesNom(m)}</button>`).join('')}</div>` : ''}
+      ${chips ? `<div class="vs-chips">${chips}</div>` : ''}
+      <section class="vs-res ${tonoV(P)}"><div class="vs-res-t">${esc(titulo)}</div>
+        <div class="vs-big"><b>${P == null ? '—' : P + '%'}</b><span>${esDia ? 'cumplimiento del día' : esSem ? 'cumplimiento de la semana' : 'cumplimiento del mes'}</span></div>
+        <div class="vs-bar big"><i class="${tonoV(P)}" style="width:${P || 0}%"></i></div>
+        <p class="vs-linea">${esDia ? `${A} de ${B} locales visitados` : `${A} de ${B} visitas hechas`}</p></section>
+      ${yo ? '' : resumenEquipo(reps, fs)}
+      ${supHtml}
+      ${yo ? (filas[0] ? `<div class="vs-mis">${esDia ? detDia(filas[0].x) : detRango(filas[0].x, esSem)}</div>` : `<div class="vacio"><b>${esDia ? 'No tenías locales de ruta este día' : 'Todavía no hay visitas tuyas en este período'}</b></div>`)
+        : `<p class="vs-lista-h">${esDia ? 'Tocá un repositor para ver a quién no visitó' : 'Tocá un repositor para ver qué locales le faltan'}</p>${lista || '<div class="vacio">Ningún repositor tenía ruta en este período.</div>'}`}
+    </div>`;
+    main.querySelectorAll('[data-vmodo]').forEach(b => b.onclick = () => { ui.vModo = b.dataset.vmodo; ui.abiertos.clear(); pintar(); });
+    main.querySelectorAll('[data-vdia]').forEach(b => b.onclick = () => { ui.vDia = b.dataset.vdia; ui.abiertos.clear(); pintar(); });
+    main.querySelectorAll('[data-vsem]').forEach(b => b.onclick = () => { ui.vSem = b.dataset.vsem; ui.abiertos.clear(); pintar(); });
+    main.querySelectorAll('[data-vmes]').forEach(b => b.onclick = () => { ui.vMes = b.dataset.vmes; const ds = DS.filter(d => d.startsWith(ui.vMes) && !enCurso(d)); ui.vDia = ds[ds.length - 1] || ui.vDia; ui.abiertos.clear(); pintar(); });
+    main.querySelectorAll('[data-vrep]').forEach(b => b.onclick = () => { const k = 'v' + b.dataset.vrep; ui.abiertos.has(k) ? ui.abiertos.delete(k) : ui.abiertos.add(k); pintar(); });
+    const on = main.querySelector('.vs-chip.on'); if (on) on.scrollIntoView({inline: 'center', block: 'nearest'});
   }
 
   // ------------------------------------------------------------------
