@@ -73,17 +73,76 @@
     return {seg, pm: v ? v.pm : '', compra, amp, rep, ing, ult};
   }
 
+  // ------ script de Google (el mismo de TR1): fotos en Drive, fichas en planilla e IA ------
+  const URL_F = typeof FOTOS_URL !== 'undefined' ? String(FOTOS_URL).trim() : '', CLAVE_F = typeof FOTOS_CLAVE !== 'undefined' ? FOTOS_CLAVE : '';
+  let scriptInfo = null;
+  function script(){
+    if (!URL_F) return Promise.resolve({});
+    if (!scriptInfo) scriptInfo = fetch(URL_F + '?' + new URLSearchParams({clave: CLAVE_F, accion: 'version'}), {redirect: 'follow'}).then(r => r.json()).catch(() => { scriptInfo = null; return {}; });
+    return scriptInfo;
+  }
+  const post = (cuerpo, ms) => { const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms || 60000);
+    return fetch(URL_F, {method: 'POST', redirect: 'follow', signal: ctl.signal, body: JSON.stringify(Object.assign({clave: CLAVE_F}, cuerpo))}).then(r => r.json()).finally(() => clearTimeout(t)); };
+  // fichas enviadas (para la foto anterior de cada góndola y para la galería de la supervisora)
+  const HIST = new Map();   // clave de consulta -> Promise<[filas]>
+  function historial(param){
+    const k = JSON.stringify(param);
+    if (!HIST.has(k)) HIST.set(k, script().then(i => i.tm2 ? fetch(URL_F + '?' + new URLSearchParams(Object.assign({clave: CLAVE_F, canal: 'TM2', dias: 35}, param)), {redirect: 'follow'}).then(r => r.json()).then(j => j.fichas || []) : []).catch(() => { HIST.delete(k); return []; }));
+    return HIST.get(k);
+  }
+  let PREV = [];   // filas de reposición del repositor de la ficha abierta
+  const idDrive = u => (String(u || '').match(/\/d\/([\w-]+)/) || String(u || '').match(/[?&]id=([\w-]+)/) || [])[1] || '';
+  const urlFoto = id => window.__fotoPiloto && window.__fotoPiloto(id) || `https://drive.google.com/thumbnail?id=${encodeURIComponent(id)}&sz=w900`;
+  const fechaC = s => String(s).slice(8, 10) + '/' + String(s).slice(5, 7);
+  function previa(c, x){
+    let mejor = null; const hoyS = hoy();
+    PREV.forEach(r => {
+      if (r['Subcliente'] !== c.sub || r['Acción'] !== 'Reposición' || r['Fecha'] >= hoyS) return;
+      if (norm(r['Marca']) !== norm(x.marca) || norm(r['Categoría']) !== norm(x.cat)) return;
+      const id = idDrive(r['Enlace foto']); if (!id) return;
+      if (!mejor || r['Fecha'] > mejor.fecha) mejor = {id, fecha: r['Fecha'], tenemos: r['Caras tenemos']};
+    });
+    return mejor;
+  }
+  const VEREDICTO = {mejoro: ['▲', 'Mejoró la góndola', 'bien'], igual: ['=', 'Se mantiene igual', 'igual'], empeoro: ['▼', 'Empeoró la góndola', 'mal'], cumple: ['✓', 'Cumple el criterio', 'bien'], parcial: ['≈', 'Cumple en parte', 'ojo'], no_cumple: ['✕', 'No cumple el criterio', 'mal'], no_comparable: ['?', 'No se puede analizar', 'ojo']};
+  function iaHtml(q, id){
+    const ia = q.ia; if (!ia) return '';
+    if (ia.cargando) return `<div class="tf-ia carga"><span class="tf-ia-spin"></span><div><b>Analizando con IA…</b><small>${ia.solo ? 'Revisa la foto contra el criterio de exhibición' : 'Compara la foto de hoy con la anterior'} (unos segundos)</small></div></div>`;
+    if (ia.error) return `<div class="tf-ia err"><div><b>No se pudo analizar</b><small>${esc(ia.error)}</small></div><button type="button" data-ia="${id}">Reintentar</button></div>`;
+    const v = VEREDICTO[ia.veredicto] || VEREDICTO.no_comparable, IC = {bien: '🟢', mal: '🔴', ojo: '🟡'};
+    const caras = ia.caras_antes != null && ia.caras_ahora != null ? `<li><span>${ia.caras_ahora > ia.caras_antes ? '🟢' : ia.caras_ahora < ia.caras_antes ? '🔴' : '⚪'}</span>Caras: <b>${ia.caras_antes} → ${ia.caras_ahora}</b></li>` : ia.caras_ahora != null ? `<li><span>⚪</span>Caras que se ven: <b>${ia.caras_ahora}</b></li>` : '';
+    return `<div class="tf-ia ${v[2]}"><div class="tf-ia-t"><b>${v[0]} ${esc(ia.titulo || v[1])}</b><span>✨ Análisis IA</span></div>
+      <ul>${caras}${(ia.puntos || []).slice(0, 4).map(x => `<li><span>${IC[x.tipo] || '•'}</span>${esc(x.texto)}</li>`).join('')}</ul>
+      ${ia.sugerencia ? `<div class="tf-ia-sug">💡 ${esc(ia.sugerencia)}</div>` : ''}
+      <div class="tf-ia-nota">${ia.solo ? 'La IA revisó la foto contra el criterio de exhibición.' : 'La IA comparó las dos fotos.'} Revisalo antes de enviar.</div></div>`;
+  }
+  const iaTexto = ia => ia && !ia.cargando && !ia.error ? JSON.stringify({v: ia.veredicto, t: ia.titulo || '', a: ia.caras_antes, n: ia.caras_ahora, p: (ia.puntos || []).slice(0, 4).map(x => [x.tipo, x.texto]), s: ia.sugerencia || ''}) : '';
+  async function analizar(id){
+    const f = F; if (!f) return;
+    const q = f.r.rep[id], x = f.A.rep.find(y => y.id === id); if (!q || !q.foto || !x) return;
+    const info = await script();
+    if (!info.ia){ q.ia = {error: info.tm2 === undefined && URL_F ? 'No se pudo conectar con el script de Google.' : 'La IA todavía no está activada en el script de Google.'}; if (F === f) pintarSec(id); return; }
+    const pv = previa(f.c, x), solo = !pv || !info.tm2;
+    q.ia = {cargando: true, solo}; if (F === f) pintarSec(id);
+    try {
+      const j = await post({comparar: true, solo: solo || undefined, antes: solo ? undefined : pv.id, imagen: String(q.foto).split(',')[1], marca: tit(x.marca), categoria: tit(x.cat), criterio: [x.ubic, x.part, x.crit].filter(Boolean).join(' · ')}, 90000);
+      if (!j.ok) throw new Error(j.error === 'sin-clave' ? 'La IA todavía no está activada en el script de Google' : (j.error || 'La IA no respondió'));
+      q.ia = Object.assign(j, {solo});
+    } catch (e){ q.ia = {error: e.name === 'AbortError' ? 'La IA tardó demasiado. Probá de nuevo.' : e.message}; }
+    guardar(); if (F === f){ pintarSec(id); }
+  }
+
   // ------ estado guardado en el celular (por cliente y día) ------
   const hoy = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
   const KEY = c => 'tm2_ficha|' + c.sub + '|' + hoy();
   const leer = c => { try { return JSON.parse(localStorage.getItem(KEY(c)) || '{}'); } catch(e){ return {}; } };
-  const guardar = () => { if (!F) return; try { const x = JSON.parse(JSON.stringify(F.r)); Object.values(x.rep || {}).forEach(r => { if (r.foto && r.foto.length > 400000) r.foto = ''; }); localStorage.setItem(KEY(F.c), JSON.stringify(x)); } catch(e){} };
+  const guardar = () => { if (!F) return; try { const x = JSON.parse(JSON.stringify(F.r)); Object.values(x.rep || {}).forEach(r => { if (r.foto && r.foto.length > 900000) r.foto = ''; if (r.ia && r.ia.cargando) delete r.ia; }); localStorage.setItem(KEY(F.c), JSON.stringify(x)); } catch(e){} };
 
   let F = null;   // ficha abierta {p, c, A, r, tab, abierto, sup}
   function abrir(p, c, opc){
     const A = datosCliente(c);
     const r = leer(c); r.rep = r.rep || {}; r.amp = r.amp || {}; r.ing = r.ing || {};
-    F = {p, c, A, r, tab: 'amp', abierto: '', sup: !!(opc && opc.sup)};
+    F = {p, c, A, r, tab: 'amp', abierto: '', sup: !!(opc && opc.sup), cargadoPor: (opc && opc.quien) || ''};
     if (A && !F.sup) A.ing = [];   // el ingreso (sugerido) es solo para las supervisoras
     if (A && !A.amp.length) F.tab = A.rep.length || !F.sup ? 'rep' : 'ing';
     let box = $('tfCapa'); if (!box){ box = document.createElement('div'); box.id = 'tfCapa'; document.body.appendChild(box); enlazar(box); }
@@ -98,6 +157,7 @@
     </div>`;
     pintarTabs(); pintarCuerpo(); pintarPie();
     document.body.classList.add('fx-bloq');
+    PREV = []; const f0 = F; historial({repositor: p.vc}).then(fs => { PREV = fs; if (F === f0 && F.tab === 'rep') pintarCuerpo(); });
   }
   function cerrar(){ const b = $('tfCapa'); if (b) b.innerHTML = ''; F = null; document.body.classList.remove('fx-bloq'); }
 
@@ -128,14 +188,15 @@
       ing: `Marcas foco que este cliente todavía no compra. Cada producto trae la cantidad sugerida para un <b>mayorista ${A.seg}</b>: góndola y check out.`};
     const VACIO = {amp: '<b>Sin ampliación pendiente.</b> En las marcas que ya compra tiene todo el surtido.', rep: '<b>Todavía no compra marcas foco.</b> La reposición aparece cuando el cliente ya compra la marca.', ing: '<b>¡Excelente!</b> Ya compra todas las marcas foco.'};
     const xs = lista();
-    const bajar = F.tab === 'ing' && F.sup && xs.length ? `<button type="button" class="tf-btn sec tf-xls" data-xls>${XLS}Descargar sugerido en Excel</button>` : '';
-    $('tfCuerpo').innerHTML = (xs.length ? `<p class="tf-intro">${INTRO[F.tab]}</p>` + bajar + xs.map(secHtml).join('') : `<div class="tf-aviso">${VACIO[F.tab]}</div>`);
+    const bajar = F.tab === 'ing' && F.sup ? `<button type="button" class="tf-btn sec tf-xls" data-xls>${XLS}Descargar sugerido Mayoristas (Excel)</button>` : '';
+    $('tfCuerpo').innerHTML = (xs.length ? `<p class="tf-intro">${INTRO[F.tab]}</p>` + bajar + xs.map(secHtml).join('') : bajar + `<div class="tf-aviso">${VACIO[F.tab]}</div>`);
   }
   function pintarSec(id){ const x = lista().find(y => y.id === id), el = $('tfCuerpo').querySelector(`[data-sec="${id}"]`); if (x && el) el.outerHTML = secHtml(x); }
   function pintarPie(){
     if (!F.A){ $('tfPie').innerHTML = ''; return; }
     const n = cuenta(), falta = F.A.rep.length && !n.rep;
-    $('tfPie').innerHTML = `<div class="tf-pie-t"><b>${n.n} ${n.n === 1 ? 'respuesta' : 'respuestas'}</b>${falta ? 'Falta al menos una reposición con foto' : n.rep + ' ' + (n.rep === 1 ? 'reposición con foto' : 'reposiciones con foto')}</div><button type="button" class="tf-btn" data-enviar ${n.n && !falta ? '' : 'disabled'}>Enviar ficha</button>`;
+    const env = F.r.enviada ? 'Enviada a las ' + new Date(F.r.enviada).toTimeString().slice(0, 5) : '';
+    $('tfPie').innerHTML = `<div class="tf-pie-t"><b>${n.n} ${n.n === 1 ? 'respuesta' : 'respuestas'}</b>${env ? '✓ ' + env : falta ? 'Falta al menos una reposición con foto' : n.rep + ' ' + (n.rep === 1 ? 'reposición con foto' : 'reposiciones con foto')}</div><button type="button" class="tf-btn" data-enviar ${n.n && !falta ? '' : 'disabled'}>${env ? 'Enviar de nuevo' : 'Enviar ficha'}</button>`;
   }
   const todo = () => { pintarTabs(); pintarCuerpo(); pintarPie(); };
 
@@ -175,7 +236,10 @@
       ${cabCat(x, x.marca, x.nom, `<small>${ok ? (q.ubic === 'si' && q.part === 'si' ? 'Bien ubicada y con su espacio' : `Falta corregir${q.faltan ? ' · faltan ' + esc(q.faltan) + ' caras' : ''}`) : esc(x.ubic || '')}</small>`, ok ? '✓ Listo' : q.foto ? 'Con foto' : 'Sin foto', ok)}
       ${ab ? `<div class="tf-cat-b">
         <div class="tf-paso ${q.foto ? 'ok' : ''}"><i>${q.foto ? '✓' : '1'}</i>Foto de la góndola (obligatoria)</div>
-        ${q.foto ? `<div class="tf-fotook"><img src="${esc(q.foto)}" alt="Foto de la góndola"><button type="button" data-foto="${id}">Sacar otra</button></div>` : `<button type="button" class="tf-btnfoto" data-foto="${id}">${CAM}Sacar foto</button>`}
+        ${(() => { const pv = previa(F.c, x); if (!pv) return ''; return q.foto
+          ? `<div class="tf-ab"><div><img src="${urlFoto(pv.id)}" alt="Antes" loading="lazy"><span>Antes · ${esc(fechaC(pv.fecha))}</span></div><div><img src="${esc(q.foto)}" alt="Hoy"><span class="n">Ahora · hoy</span></div></div>`
+          : `<div class="tf-prev"><img src="${urlFoto(pv.id)}" alt="Foto anterior" loading="lazy"><span>Foto anterior · ${esc(fechaC(pv.fecha))}${pv.tenemos !== '' && pv.tenemos != null ? ' · ' + esc(pv.tenemos) + ' caras' : ''}</span></div><p class="tf-tip">📍 Sacá la foto <b>desde el mismo lugar</b> que la vez anterior, así la IA puede comparar.</p>`; })()}
+        ${q.foto ? `<div class="tf-fotook${previa(F.c, x) ? ' chica' : ''}">${previa(F.c, x) ? '' : `<img src="${esc(q.foto)}" alt="Foto de la góndola">`}<button type="button" data-foto="${id}">Sacar otra</button></div>${iaHtml(q, id)}` : `<button type="button" class="tf-btnfoto" data-foto="${id}">${CAM}Sacar foto</button>`}
         <div class="tf-paso ${q.ubic && q.part ? 'ok' : ''}"><i>${q.ubic && q.part ? '✓' : '2'}</i>Control</div>
         <div class="tf-preg"><span class="tf-preg-t">Ubicación</span><span class="tf-preg-q">${esc(x.ubic || 'Según direccionamiento')}</span>${sino('ubic:' + id, q.ubic)}</div>
         <div class="tf-preg"><span class="tf-preg-t">Participación (espacio)</span><span class="tf-preg-q">${esc(x.part || 'Según direccionamiento')}</span>${sino('part:' + id, q.part)}</div>
@@ -205,6 +269,7 @@
       if (t.dataset.paso){ const [k, id, d] = t.dataset.paso.split(':'), q = F.r.rep[id] || (F.r.rep[id] = {}); q[k] = Math.max(0, (parseInt(q[k]) || 0) + +d); q.ok = false; guardar(); pintarSec(id); pintarTabs(); pintarPie(); return; }
       if (t.dataset.listo){ const q = F.r.rep[t.dataset.listo]; if (listoRep(q)){ q.ok = true; guardar(); F.abierto = ''; todo(); toast('Control guardado'); } return; }
       if (t.dataset.foto) return sacarFoto(t.dataset.foto);
+      if (t.dataset.ia) return analizar(t.dataset.ia);
       if (t.dataset.xls !== undefined) return excelCliente();
       if (t.dataset.enviar !== undefined) return enviar();
     });
@@ -215,9 +280,10 @@
     });
   }
   function sacarFoto(id){
-    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.capture = 'environment';
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.capture = 'environment'; inp.hidden = true;
+    document.querySelectorAll('input.tf-camara').forEach(x => x.remove()); inp.className = 'tf-camara'; document.body.appendChild(inp);
     inp.onchange = () => {
-      const f = inp.files && inp.files[0]; if (!f || !F) return;
+      const f = inp.files && inp.files[0]; inp.remove(); if (!f || !F) return;
       const img = new Image(), u = URL.createObjectURL(f);
       img.onload = () => {
         const k = Math.min(1, 1280 / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = img.width * k; cv.height = img.height * k;
@@ -227,16 +293,66 @@
         const lin = [F.c.nombre, 'REPOSICIÓN · ' + (x ? x.nom : ''), F.p.vc + ' ' + String(F.p.nombre).split(' ')[0] + ' · ' + p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes())];
         const alto = fs * 1.4 * lin.length + fs * 1.6; ctx.fillStyle = 'rgba(8,16,30,.78)'; ctx.fillRect(0, cv.height - alto, cv.width, alto);
         lin.forEach((l, j) => { ctx.font = `${j ? 500 : 700} ${fs}px Inter, sans-serif`; ctx.fillStyle = j === 1 ? '#7BE3B6' : '#fff'; ctx.fillText(l, fs * .8, cv.height - alto + fs * 1.6 + fs * 1.4 * j); });
-        const q = F.r.rep[id] || (F.r.rep[id] = {}); q.foto = cv.toDataURL('image/jpeg', 0.8); q.ok = false; guardar(); pintarSec(id); pintarTabs(); pintarPie();
+        const q = F.r.rep[id] || (F.r.rep[id] = {}); q.foto = cv.toDataURL('image/jpeg', 0.8); q.ok = false; delete q.ia; delete q.enlace; guardar(); pintarSec(id); pintarTabs(); pintarPie(); analizar(id);
       };
       img.src = u;
     };
     inp.click();
   }
   function toast(t){ const el = document.createElement('div'); el.className = 'tf-toast'; el.textContent = t; document.body.appendChild(el); setTimeout(() => el.remove(), 2600); }
-  function enviar(){
-    // por ahora queda guardada en el celular; el envío a Drive se conecta como en TR1.
-    toast('✓ Ficha guardada');
+  // Enviar: primero cada foto a Drive, después la ficha completa a la planilla
+  let enviando = false;
+  async function enviar(){
+    if (!F || enviando) return;
+    const f = F, A = f.A, r = f.r;
+    if (!URL_F){ toast('Falta configurar el script de Google'); return; }
+    const info = await script();
+    if (!info.tm2){ toast('Falta actualizar el script de Google para TM2'); return; }
+    enviando = true; const btn = document.querySelector('[data-enviar]'); const txt = m => { if (btn) btn.textContent = m; };
+    try {
+      const base = {canal: 'TM2', sup: f.p.sup || '', repositor: f.p.vc, nomRepositor: f.p.nombre, cliente: f.c.nombre, subcliente: f.c.sub};
+      const reps = A.rep.filter(x => (r.rep[x.id] || {}).foto && (r.rep[x.id] || {}).ok);
+      for (let i = 0; i < reps.length; i++){
+        const x = reps[i], q = r.rep[x.id]; if (q.enlace) continue;
+        txt(`Subiendo foto ${i + 1} de ${reps.length}…`);
+        const j = await post(Object.assign({foto: true, imagen: String(q.foto).split(',')[1], marca: tit(x.marca), categoria: tit(x.cat)}, base), 90000);
+        if (!j.ok) throw new Error(j.error || 'No se pudo subir la foto');
+        q.enlace = j.enlace; guardar();
+      }
+      txt('Guardando la ficha…');
+      const filas = [];
+      A.amp.forEach(g => g.falta.forEach(a => { const q = r.amp[a.cod]; if (q && q.v) filas.push({accion: 'Ampliación', marca: tit(a.marca), categoria: tit(a.cat), producto: a.desc, art: a.cod, resp: 'Se ofreció: ' + (q.v === 'si' ? 'Sí' : 'No'), com: q.com || ''}); }));
+      reps.forEach(x => { const q = r.rep[x.id]; filas.push({accion: 'Reposición', marca: tit(x.marca), categoria: tit(x.cat), resp: 'Ubicación: ' + (q.ubic === 'si' ? 'Sí' : 'No') + ' · Participación: ' + (q.part === 'si' ? 'Sí' : 'No'), tenemos: q.tenemos, faltan: q.faltan, enlace: q.enlace, ia: iaTexto(q.ia)}); });
+      if (f.sup) A.ing.forEach(g => g.skus.forEach(a => { const q = r.ing[a.cod]; if (q && q.v) filas.push({accion: 'Ingreso', marca: tit(a.marca), categoria: tit(a.cat), producto: a.desc, art: a.cod, resp: 'Aceptó: ' + (q.v === 'si' ? 'Sí' : 'No'), com: q.com || ''}); }));
+      const j = await post(Object.assign({ficha: true, segmento: 'Mayorista ' + A.seg, filas, cargadoPor: f.cargadoPor || ''}, base));
+      if (!j.ok) throw new Error(j.error || 'No se pudo guardar la ficha');
+      r.enviada = new Date().toISOString(); guardar(); HIST.clear();
+      if (F === f) pintarPie();
+      toast(`✓ Ficha enviada (${j.filas} respuestas)`);
+    } catch (e){
+      toast('No se pudo enviar: ' + (e.name === 'AbortError' ? 'tardó demasiado, probá de nuevo' : e.message));
+      if (F === f) pintarPie();
+    } finally { enviando = false; }
+  }
+
+  // ---------- Fotos del equipo (supervisoras y vista general) ----------
+  async function galeria(reps, titulo){
+    let box = $('tfCapa'); if (!box){ box = document.createElement('div'); box.id = 'tfCapa'; document.body.appendChild(box); enlazar(box); }
+    F = null;
+    const marco = cuerpo => `<div class="tf-hoja" role="dialog" aria-modal="true" aria-label="Fotos del equipo"><div class="tf-cab"><div class="tf-in"><div class="tf-fila"><button type="button" class="tf-x" data-cerrar aria-label="Volver"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><polyline points="15 6 9 12 15 18"/></svg></button><div class="tf-t"><b>Fotos del equipo</b><small>${esc(titulo)} · últimas 5 semanas</small></div></div></div></div><div class="tf-cuerpo"><div class="tf-in" id="tfCuerpo">${cuerpo}</div></div></div>`;
+    box.innerHTML = marco('<div class="tf-ia carga"><span class="tf-ia-spin"></span><div><b>Buscando las fotos…</b><small>Las fichas enviadas por tu equipo</small></div></div>');
+    document.body.classList.add('fx-bloq');
+    const info = await script();
+    if (!info.tm2){ box.innerHTML = marco('<div class="tf-aviso">Falta actualizar el <b>script de Google</b> para que las fichas de TM2 se guarden en Drive.</div>'); return; }
+    const vcs = new Set(reps.map(p => p.vc));
+    const fs = (await historial({sup: 'TODOS'})).filter(r => vcs.has(r['Repositor']) && r['Acción'] === 'Reposición' && idDrive(r['Enlace foto']));
+    if (!fs.length){ box.innerHTML = marco('<div class="tf-aviso">Todavía no hay fichas enviadas con foto.</div>'); return; }
+    const porDia = new Map(); fs.forEach(r => { if (!porDia.has(r.Fecha)) porDia.set(r.Fecha, []); porDia.get(r.Fecha).push(r); });
+    box.innerHTML = marco([...porDia.entries()].map(([d, xs]) => `<p class="tf-gal-d">${esc(fechaC(d))} · ${xs.length} ${xs.length === 1 ? 'foto' : 'fotos'}</p><div class="tf-gal">${xs.map(r => {
+      let ia = null; try { ia = r['Análisis IA'] ? JSON.parse(r['Análisis IA']) : null; } catch(e){}
+      const v = ia ? (VEREDICTO[ia.v] || VEREDICTO.no_comparable) : null;
+      return `<a class="tf-gal-i" href="${esc(r['Enlace foto'])}" target="_blank" rel="noopener"><img src="${urlFoto(idDrive(r['Enlace foto']))}" alt="" loading="lazy">${v ? `<span class="tf-gal-v ${v[2]}">${v[0]} ${esc(ia.t || v[1])}</span>` : ''}<div><b>${esc(r.Cliente)}</b><small>${esc(r.Marca)} · ${esc(r['Categoría'])}</small><small>${esc(String(r['Nombre repositor']).split(' ').slice(0, 2).join(' '))} · ${esc(r.Hora)}${r['Caras faltan'] ? ' · faltan ' + esc(r['Caras faltan']) + ' caras' : ''}</small></div></a>`;
+    }).join('')}</div>`).join(''));
   }
 
   // ---------- Excel del sugerido (solo supervisoras / vista general) ----------
@@ -255,10 +371,17 @@
     XLSX.writeFile(wb, nombre);
   }
   const limpio = s => norm(s).replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
-  function excelCliente(){
-    const f = filasIng(F.p, F.c); if (!f.length) return;
-    libro('Sugerido_' + limpio(F.c.nombre) + '_' + hoy() + '.xlsx', f); toast('Excel descargado');
+  // Descarga un Excel fijo de la carpeta "descargas" del repositorio (se actualiza subiendo el archivo nuevo con el mismo nombre)
+  async function bajarArchivo(ruta, nombre){
+    try {
+      const r = await fetch(ruta + '?v=' + Date.now(), {cache: 'no-store'}); if (!r.ok) throw new Error('no está');
+      const u = URL.createObjectURL(await r.blob()), a = document.createElement('a'); a.href = u; a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(u), 60000); return true;
+    } catch (e){ alert('Todavía no está subido el archivo ' + nombre + ' en la carpeta descargas.'); return false; }
   }
+  const SUGERIDO_MAY = ['descargas/SUGERIDOS_MAYORISTAS.xlsx', 'SUGERIDOS_MAYORISTAS.xlsx'];
+  function excelCliente(){ return bajarArchivo(...SUGERIDO_MAY); }
+
   // Todo el equipo (lo usa la pantalla principal de la supervisora)
   function excelEquipo(reps, nombre){
     const f = []; reps.forEach(p => p.cl.forEach(c => filasIng(p, c).forEach(x => f.push(x))));
@@ -266,5 +389,9 @@
     libro('Sugerido_ingreso_' + limpio(nombre) + '_' + hoy() + '.xlsx', f); return true;
   }
 
-  window.Ficha = {iniciar: d => { D = d; cargarImagenes(); }, abrir, datosCliente, excelEquipo};
+  // La pestaña "Sugerido" del Excel de Marcas Foco, solo el bloque MODERNO MAYORISTAS (mismo formato)
+  function excelSugerido(){ return bajarArchivo(...SUGERIDO_MAY); }
+
+
+  window.Ficha = {iniciar: d => { D = d; cargarImagenes(); }, abrir, datosCliente, excelEquipo, excelSugerido, galeria};
 })();
