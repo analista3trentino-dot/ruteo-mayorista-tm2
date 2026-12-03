@@ -289,7 +289,7 @@
       <div class="rt-bus"><span>${ICO_BUS}</span><input id="rtQ" type="search" placeholder="Cliente o ciudad" value="${esc(ui.q || '')}" autocomplete="off"></div>
       <div class="rt-pills">${[0].concat(DIAS_RUTA).map(wd => wd === 0 ? `<button type="button" data-wd="0" class="${TODOS ? 'on' : ''}">Todos<em>${cuenta(0)}</em></button>` : `<button type="button" data-wd="${wd}" class="${wd === ui.rDia ? 'on' : ''}">${fechaDe(wd) === HOY ? '<i></i>Hoy' : DIA_C[wd]}<em>${cuenta(wd)}</em></button>`).join('')}</div>
       <p class="rt-tot">${TODOS ? 'Todos los clientes' : fechaDe(ui.rDia) === HOY ? 'Hoy' : DIA_L[ui.rDia].replace(/^./, x => x.toUpperCase()) + ' ' + deIso(f).getDate()}: <b>${tot}</b> ${tot === 1 ? 'local' : 'locales'}${yo ? '' : ` en <b>${lista.length}</b> ${lista.length === 1 ? 'repositor' : 'repositores'}`}</p>
-      ${yo || !window.Ficha || !Ficha.galeria ? '' : `<button type="button" class="rt-fotos" id="rtFotos"><span>📷</span><span><b>Fotos del equipo</b><small>Góndolas enviadas en las fichas, con el análisis de la IA</small></span><i>›</i></button>`}
+      ${yo || !window.Ficha || !Ficha.galeria ? '' : `<button type="button" class="rt-fotos" id="rtFotos"><span>📷</span><span><b>Fotos y stock del equipo</b><small>Góndolas, control de fecha de cada foto, stock en el PDV y PowerPoint</small></span><i>›</i></button>`}
       <div class="rt-lista">${lista.map((x, k) => {
         const p = x.p, ab = yo || !!q || ui.abiertos.has(p.vc);
         const hechos = x.cl.filter(c => marcado(p, c)).length;
@@ -437,7 +437,7 @@
         : `${f.a} de ${f.b} visitas de su ruta${f.x.horasMes.dias ? ` en ${f.x.horasMes.dias} ${f.x.horasMes.dias === 1 ? 'día' : 'días'}` : ''}${extra}`;
       return `<article class="vs-v ${ab ? 'open' : ''}" style="--c:${f.p.color}"><button type="button" class="vs-v-head" data-vrep="${f.p.vc}">
           <span class="vs-v-av">${esc(iniciales(f.p.nombre))}</span>
-          <span class="vs-v-info"><b>${esc(f.p.nombre)}</b><small>${f.p.vc} · ${sub}</small></span>
+          <span class="vs-v-info"><b>${esc(f.p.nombre)}</b><small>${f.p.vc} · ${sub}</small>${esDia && window.Anomalias ? window.Anomalias.etiqueta(f.p.vc, ui.vDia) : ''}</span>
           <b class="vs-v-p ${tonoV(q)}">${q == null ? (f.sinMarcar ? '<small>sin marcar</small>' : '—') : q + '%'}</b></button>
         ${ab ? `<div class="vs-v-body">${esDia ? detDia(f.x) : detRango(f.x, esSem)}</div>` : ''}</article>`;
     }).join('');
@@ -451,6 +451,7 @@
         <div class="vs-bar big"><i class="${tonoV(P)}" style="width:${P || 0}%"></i></div>
         <p class="vs-linea"><b>${A} de ${B}</b> ${esDia ? 'locales de la ruta visitados' : 'visitas de la ruta hechas'}</p></section>
       ${yo ? '' : resumenEquipo(reps, fs)}
+      ${yo || !window.Anomalias ? '' : '<div id="anVis"></div>'}
       ${supHtml}
       ${yo ? (filas[0] ? `<div class="vs-mis">${esDia ? detDia(filas[0].x) : detRango(filas[0].x, esSem)}</div>` : `<div class="vacio"><b>${esDia ? 'No tenías locales de ruta este día' : 'Todavía no hay visitas tuyas en este período'}</b></div>`)
         : `<p class="vs-lista-h">${esDia ? 'Tocá un repositor para ver a quién no visitó' : 'Tocá un repositor para ver qué locales le faltan'}</p>${lista || '<div class="vacio">Ningún repositor tenía ruta en este período.</div>'}`}
@@ -459,6 +460,7 @@
     main.querySelectorAll('[data-vdia]').forEach(b => b.onclick = () => { ui.vDia = b.dataset.vdia; ui.abiertos.clear(); pintar(); });
     main.querySelectorAll('[data-vsem]').forEach(b => b.onclick = () => { ui.vSem = b.dataset.vsem; ui.abiertos.clear(); pintar(); });
     main.querySelectorAll('[data-vmes]').forEach(b => b.onclick = () => { ui.vMes = b.dataset.vmes; const ds = DS.filter(d => d.startsWith(ui.vMes) && !enCurso(d)); ui.vDia = ds[ds.length - 1] || ui.vDia; ui.abiertos.clear(); pintar(); });
+    if (window.Anomalias && $('anVis')) window.Anomalias.en($('anVis'));
     main.querySelectorAll('[data-vrep]').forEach(b => b.onclick = () => { const k = 'v' + b.dataset.vrep; ui.abiertos.has(k) ? ui.abiertos.delete(k) : ui.abiertos.add(k); pintar(); });
     const on = main.querySelector('.vs-chip.on'); if (on) on.scrollIntoView({inline: 'center', block: 'nearest'});
   }
@@ -499,8 +501,40 @@
   // ------------------------------------------------------------------
   //  Arranque
   // ------------------------------------------------------------------
+  // ---- Anomalías (mismo módulo que TR1): se le pasa el equipo y cómo leer y guardar en el script de Google ----
+  const ANOM = {lista: [], listo: false, prom: null};
+  function puenteAnomalias(){
+    const url = typeof FOTOS_URL !== 'undefined' ? String(FOTOS_URL).trim() : '', clave = typeof FOTOS_CLAVE !== 'undefined' ? FOTOS_CLAVE : '';
+    const ahora = () => { const d = new Date(); return iso(d) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); };
+    window.RUTEO = {
+      get modo(){ const s = S; return s && s.rol === 'sup' ? 'supervisor' : s && s.rol === 'gen' ? 'jefatura' : 'vendedor'; },
+      get miSup(){ const s = S; return s && s.rol === 'sup' ? s.id : ''; },
+      get carteras(){ return REPS.map(p => ({vc: p.vc, vn: p.nombre, sup: p.sup})); },
+      getSpv: () => 'TODOS', isVacante: () => false,
+      supLabel: Object.fromEntries(Object.entries(SUPERVISORAS).map(([k, v]) => [k, v.nombre])),
+      nombreSup: k => SUPERVISORAS[k] ? SUPERVISORAS[k].nombre : k
+    };
+    window.Fotos = {
+      anomalias: () => ANOM.lista, listo: () => ANOM.listo,
+      cargar(){
+        if (!url) { ANOM.listo = true; return Promise.resolve(); }
+        if (!ANOM.prom) ANOM.prom = fetch(url + '?' + new URLSearchParams({clave, canal: 'TM2', accion: 'anomalias'}), {redirect: 'follow'}).then(r => r.json())
+          .then(j => { ANOM.lista = (j && j.anomalias) || []; ANOM.listo = true; }).catch(() => { ANOM.listo = true; ANOM.prom = null; });
+        return ANOM.prom;
+      },
+      async enviarAnomalia(m){
+        const j = await fetch(url, {method: 'POST', redirect: 'follow', body: JSON.stringify(Object.assign({clave, canal: 'TM2', anomalia: true}, m))}).then(r => r.json());
+        if (!j || !j.ok) throw new Error((j && j.error) || 'No se pudo guardar');
+        const t = ahora(), fila = {Fecha: m.dia, Supervisor: m.sup, Vendedor: m.vendedor, 'Nombre vendedor': m.nomVendedor, 'Anomalía': m.tipo, Motivo: m.motivo, 'Justificó': m.justifico, Comentario: m.comentario, 'Enlace adjunto': j.enlace || m.enlaceAnterior || '', ID: j.id, Registrado: m.registrado || t, Actualizado: t, 'Cargado por': m.cargadoPor, _local: m._local};
+        ANOM.lista = [fila].concat(ANOM.lista.filter(r => r.ID !== j.id)); return j;
+      },
+      base64: b => new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.readAsDataURL(b); })
+    };
+    window.Visitas = {refrescar: () => { if (ui.tab === 'vis') pintar(); }};
+  }
+
   async function iniciar(){
-    const carga = $('carga');
+    const carga = $('carga'); puenteAnomalias();
     try {
       const datos = await Datos.cargar(p => { const b = $('cargaBar'); if (b) b.style.width = Math.round(10 + p * 85) + '%'; });
       armar(datos); if (window.Ficha) Ficha.iniciar(datos);
