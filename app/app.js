@@ -278,16 +278,17 @@
   function vistaRuta(main){
     const reps = visibles(), yo = S.rol === 'rep';
     if (ui.rDia == null) ui.rDia = deIso(HOY).getDay() === 0 ? 1 : deIso(HOY).getDay();
-    const f = fechaDe(ui.rDia), q = normq(ui.q);
-    const cuenta = wd => reps.reduce((t, p) => t + p.cl.filter(c => c.dias.has(wd)).length, 0);
-    const lista = reps.map(p => ({p, cl: p.cl.filter(c => c.dias.has(ui.rDia) && (!q || normq(c.nombre + ' ' + c.ciudad + ' ' + c.sub).includes(q)))}))
+    const TODOS = ui.rDia === 0;   // "Todos": la cartera completa de cada repositor, sin filtrar por día
+    const f = TODOS ? HOY : fechaDe(ui.rDia), q = normq(ui.q);
+    const cuenta = wd => reps.reduce((t, p) => t + p.cl.filter(c => wd === 0 || c.dias.has(wd)).length, 0);
+    const lista = reps.map(p => ({p, cl: p.cl.filter(c => (TODOS || c.dias.has(ui.rDia)) && (!q || normq(c.nombre + ' ' + c.ciudad + ' ' + c.sub).includes(q)))}))
       .filter(x => x.cl.length || (!q && yo));
     const tot = lista.reduce((t, x) => t + x.cl.length, 0);
     const marcado = (p, c) => { const v = (p.dias.get(f) || new Map()).get(c.sub); return v || null; };
     main.innerHTML = `
       <div class="rt-bus"><span>${ICO_BUS}</span><input id="rtQ" type="search" placeholder="Cliente o ciudad" value="${esc(ui.q || '')}" autocomplete="off"></div>
-      <div class="rt-pills">${DIAS_RUTA.map(wd => `<button type="button" data-wd="${wd}" class="${wd === ui.rDia ? 'on' : ''}">${fechaDe(wd) === HOY ? '<i></i>Hoy' : DIA_C[wd]}<em>${cuenta(wd)}</em></button>`).join('')}</div>
-      <p class="rt-tot">${fechaDe(ui.rDia) === HOY ? 'Hoy' : DIA_L[ui.rDia].replace(/^./, x => x.toUpperCase()) + ' ' + deIso(f).getDate()}: <b>${tot}</b> ${tot === 1 ? 'local' : 'locales'}${yo ? '' : ` en <b>${lista.length}</b> ${lista.length === 1 ? 'repositor' : 'repositores'}`}</p>
+      <div class="rt-pills">${[0].concat(DIAS_RUTA).map(wd => wd === 0 ? `<button type="button" data-wd="0" class="${TODOS ? 'on' : ''}">Todos<em>${cuenta(0)}</em></button>` : `<button type="button" data-wd="${wd}" class="${wd === ui.rDia ? 'on' : ''}">${fechaDe(wd) === HOY ? '<i></i>Hoy' : DIA_C[wd]}<em>${cuenta(wd)}</em></button>`).join('')}</div>
+      <p class="rt-tot">${TODOS ? 'Todos los clientes' : fechaDe(ui.rDia) === HOY ? 'Hoy' : DIA_L[ui.rDia].replace(/^./, x => x.toUpperCase()) + ' ' + deIso(f).getDate()}: <b>${tot}</b> ${tot === 1 ? 'local' : 'locales'}${yo ? '' : ` en <b>${lista.length}</b> ${lista.length === 1 ? 'repositor' : 'repositores'}`}</p>
       ${yo || !window.Ficha || !Ficha.galeria ? '' : `<button type="button" class="rt-fotos" id="rtFotos"><span>📷</span><span><b>Fotos del equipo</b><small>Góndolas enviadas en las fichas, con el análisis de la IA</small></span><i>›</i></button>`}
       <div class="rt-lista">${lista.map((x, k) => {
         const p = x.p, ab = yo || !!q || ui.abiertos.has(p.vc);
@@ -296,17 +297,17 @@
           <button type="button" class="rt-head" ${yo ? '' : `data-rep="${p.vc}"`}>
             <span class="rt-av">${esc(iniciales(p.nombre))}</span>
             <span class="rt-info"><small>${p.vc}${S.rol === 'gen' && p.sup ? ' · ' + esc(SUPERVISORAS[p.sup] ? SUPERVISORAS[p.sup].nombre.split(' ')[0] : p.sup) : ''}</small><b>${esc(p.nombre)}</b><span>${esc(p.zona || '')}</span></span>
-            <span class="rt-n"><b>${x.cl.length}</b><small>${x.cl.length === 1 ? 'local' : 'locales'}</small>${f <= (ULT || '') && hechos ? `<em>${hechos} marcados</em>` : ''}</span>
+            <span class="rt-n"><b>${x.cl.length}</b><small>${x.cl.length === 1 ? 'local' : 'locales'}</small>${!TODOS && f <= (ULT || '') && hechos ? `<em>${hechos} marcados</em>` : ''}</span>
             ${yo ? '' : `<span class="rt-chev">${ICO.chev}</span>`}
           </button>
           ${ab ? `<div class="rt-body">${x.cl.map(c => {
-            const v = marcado(p, c), dd = DIAS_RUTA.filter(d => c.dias.has(d)).map(d => d === ui.rDia ? `<b>${DIA_C[d]}</b>` : DIA_C[d]).join(', ');
+            const v = TODOS ? null : marcado(p, c), dd = DIAS_RUTA.filter(d => c.dias.has(d)).map(d => d === ui.rDia ? `<b>${DIA_C[d]}</b>` : DIA_C[d]).join(', ');
             const ir = c.gps ? `<a class="rt-go" href="https://www.google.com/maps/dir/?api=1&destination=${c.gps[0]},${c.gps[1]}" target="_blank" rel="noopener">${ICO.ir}<span>Ir</span></a>` : '<span class="rt-nogps">Sin GPS</span>';
             return `<div class="rt-cli ${v ? 'hecho' : ''}"><div class="rt-cb"><b>${esc(c.nombre)}</b><small>${esc(c.ciudad)} · ${dd}${v ? ` · <span class="rt-ok">✓ marcado ${hora(v.e)}${v.s != null ? '–' + hora(v.s) : ''}</span>` : ''}</small></div>
               <div class="rt-acts"><button type="button" class="rt-fi" data-ficha="${p.vc}|${p.cl.indexOf(c)}">★<span>Ficha</span></button>${ir}</div></div>`;
-          }).join('') || '<p class="vacio">Sin locales este día.</p>'}${yo ? '' : `<button type="button" class="rt-cerrar" data-rep="${p.vc}">Cerrar</button>`}</div>` : ''}
+          }).join('') || `<p class="vacio">${TODOS ? 'Sin locales en la cartera.' : 'Sin locales este día.'}</p>`}${yo ? '' : `<button type="button" class="rt-cerrar" data-rep="${p.vc}">Cerrar</button>`}</div>` : ''}
         </article>`;
-      }).join('') || `<div class="vacio">${q ? 'Ningún local coincide con la búsqueda.' : 'Nadie tiene ruta este día.'}</div>`}</div>`;
+      }).join('') || `<div class="vacio">${q ? 'Ningún local coincide con la búsqueda.' : TODOS ? 'No hay clientes cargados.' : 'Nadie tiene ruta este día.'}</div>`}</div>`;
     if ($('rtFotos')) $('rtFotos').onclick = () => Ficha.galeria(reps, S.rol === 'sup' ? 'Equipo de ' + SUPERVISORAS[S.id].nombre : 'Canal Mayorista TM2');
     const inp = $('rtQ');
     inp.oninput = () => { ui.q = inp.value; const pos = inp.selectionStart; pintar(); const n = $('rtQ'); n.focus(); try { n.setSelectionRange(pos, pos); } catch(e){} };
