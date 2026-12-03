@@ -251,9 +251,9 @@
         <div class="top-actions"><button type="button" class="cambiar-btn" id="cabSalir">Salir</button><div class="today-badge">${DIA_L[d.getDay()].replace(/^./, c => c.toUpperCase())}, ${d.getDate()} ${MES[d.getMonth()].slice(0, 3)}.</div></div></div>
       <div class="title-row"><h1>Hola, ${esc(String(n).split(' ')[0])}${S.rol === 'gen' ? '' : ` <span>${esc(S.id)}</span>`}</h1>
         <p class="credit">${S.rol === 'sup' ? 'Supervisora · ' + esc(SUPERVISORAS[S.id].zona) + ' · ' + visibles().length + ' repositores' : S.rol === 'rep' ? 'Repositor · Canal Mayorista TM2' : 'Canal Mayorista TM2 · las dos supervisoras'}</p></div>
-      ${puedeXls && window.Ficha && Ficha.excelEquipo ? `<button type="button" class="top-xls" id="cabXls">${XLS_I}<span><b>Descargar sugerido de ingreso</b><small>Excel con el sugerido de cada cliente de ${S.rol === 'sup' ? 'tu equipo' : 'todo el canal'}</small></span></button>` : ''}`;
+      ${puedeXls && window.Ficha && Ficha.excelSugerido ? `<button type="button" class="top-xls" id="cabXls">${XLS_I}<span><b>Descargar sugerido Mayoristas</b><small>Marcas prioritarias y sugerido del canal Mayorista (Excel)</small></span></button>` : ''}`;
     $('cabSalir').onclick = () => { if (confirmarSalir()) salir(); };
-    if ($('cabXls')) $('cabXls').onclick = () => { if (!Ficha.excelEquipo(visibles(), S.rol === 'sup' ? SUPERVISORAS[S.id].nombre : 'TM2')) alert('Falta subir el Excel de Marcas Foco o el de ventas.'); };
+    if ($('cabXls')) $('cabXls').onclick = () => Ficha.excelSugerido();
     const main = $('main');
     main.className = 'vista-' + ui.tab;
     if (ui.tab === 'hoy') vistaRuta(main); else if (ui.tab === 'vis') vistaVisitas(main); else vistaMapa(main);
@@ -288,6 +288,7 @@
       <div class="rt-bus"><span>${ICO_BUS}</span><input id="rtQ" type="search" placeholder="Cliente o ciudad" value="${esc(ui.q || '')}" autocomplete="off"></div>
       <div class="rt-pills">${DIAS_RUTA.map(wd => `<button type="button" data-wd="${wd}" class="${wd === ui.rDia ? 'on' : ''}">${fechaDe(wd) === HOY ? '<i></i>Hoy' : DIA_C[wd]}<em>${cuenta(wd)}</em></button>`).join('')}</div>
       <p class="rt-tot">${fechaDe(ui.rDia) === HOY ? 'Hoy' : DIA_L[ui.rDia].replace(/^./, x => x.toUpperCase()) + ' ' + deIso(f).getDate()}: <b>${tot}</b> ${tot === 1 ? 'local' : 'locales'}${yo ? '' : ` en <b>${lista.length}</b> ${lista.length === 1 ? 'repositor' : 'repositores'}`}</p>
+      ${yo || !window.Ficha || !Ficha.galeria ? '' : `<button type="button" class="rt-fotos" id="rtFotos"><span>📷</span><span><b>Fotos del equipo</b><small>Góndolas enviadas en las fichas, con el análisis de la IA</small></span><i>›</i></button>`}
       <div class="rt-lista">${lista.map((x, k) => {
         const p = x.p, ab = yo || !!q || ui.abiertos.has(p.vc);
         const hechos = x.cl.filter(c => marcado(p, c)).length;
@@ -306,11 +307,12 @@
           }).join('') || '<p class="vacio">Sin locales este día.</p>'}${yo ? '' : `<button type="button" class="rt-cerrar" data-rep="${p.vc}">Cerrar</button>`}</div>` : ''}
         </article>`;
       }).join('') || `<div class="vacio">${q ? 'Ningún local coincide con la búsqueda.' : 'Nadie tiene ruta este día.'}</div>`}</div>`;
+    if ($('rtFotos')) $('rtFotos').onclick = () => Ficha.galeria(reps, S.rol === 'sup' ? 'Equipo de ' + SUPERVISORAS[S.id].nombre : 'Canal Mayorista TM2');
     const inp = $('rtQ');
     inp.oninput = () => { ui.q = inp.value; const pos = inp.selectionStart; pintar(); const n = $('rtQ'); n.focus(); try { n.setSelectionRange(pos, pos); } catch(e){} };
     main.querySelectorAll('[data-wd]').forEach(b => b.onclick = () => { ui.rDia = +b.dataset.wd; pintar(); });
     main.querySelectorAll('[data-rep]').forEach(b => b.onclick = () => { const k = b.dataset.rep; ui.abiertos.has(k) ? ui.abiertos.delete(k) : ui.abiertos.add(k); pintar(); });
-    main.querySelectorAll('[data-ficha]').forEach(b => b.onclick = () => { const [vc, i] = b.dataset.ficha.split('|'); const p = REP.get(vc); if (window.Ficha) Ficha.abrir(p, p.cl[+i], {sup: S.rol !== 'rep'}); });
+    main.querySelectorAll('[data-ficha]').forEach(b => b.onclick = () => { const [vc, i] = b.dataset.ficha.split('|'); const p = REP.get(vc); if (window.Ficha) Ficha.abrir(p, p.cl[+i], {sup: S.rol !== 'rep', quien: nombreSesion(S)}); });
   }
 
   // ==================================================================
