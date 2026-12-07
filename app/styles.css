@@ -501,6 +501,11 @@ header.top h1 span{background:var(--oro); color:#3A2300;}
 .rt-fi span, .rt-go span{font-size:.62rem; font-weight:700;}
 .rt-fi{border:1px solid #FFD98A; background:var(--oro-suave); color:#B36B00;}
 .rt-go{border:0; background:var(--acento); color:#fff;} .rt-go svg{width:18px; height:18px;}
+.rt-lp{display:flex; flex-direction:column; align-items:center; justify-content:center; gap:0; width:44px; height:46px; border-radius:12px; border:1.5px solid #BFD0F5; background:#EEF3FF; color:#1E3F8F;}
+.rt-lp b{font-size:.58rem; font-weight:700; letter-spacing:.06em; opacity:.8;} .rt-lp span{font-size:.98rem; font-weight:800; line-height:1.1;}
+.rt-lp.nolp{border-color:var(--linea-2); background:transparent; color:var(--txt-3);}
+.rt-cod{display:inline-block; margin-left:4px; padding:1px 6px; border-radius:6px; background:var(--linea-2); color:var(--txt-2); font-size:.7rem; font-weight:700; vertical-align:1px; font-variant-numeric:tabular-nums;}
+.rt-pm{font-weight:600; color:var(--txt);}
 .rt-nogps{font-size:.66rem; color:var(--txt-3); width:50px; text-align:center;}
 .rt-cerrar{width:100%; margin-top:8px; height:40px; border-radius:12px; border:1px solid var(--linea); background:var(--fondo); font-weight:700; color:var(--txt-2);}
 
