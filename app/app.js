@@ -66,7 +66,11 @@
       if (!REP.has(r.vc)) REP.set(r.vc, {vc: r.vc, nombre: titulo(r.vn), zona: titulo(r.zona), sup: supDe.get(r.vc) || '', cl: [], dias: new Map(), color: ''});
       const p = REP.get(r.vc);
       let c = p.cl.find(x => x.k.some(k => r.k.includes(k)));
-      if (!c){ c = {sub: r.sub, nombre: titulo(r.nombre), ciudad: titulo(r.ciudad), k: r.k, dias: new Set(), gps: null}; p.cl.push(c); }
+      if (!c){
+        c = {sub: r.sub, nombre: titulo(r.nombre), ciudad: titulo(r.ciudad), k: r.k, dias: new Set(), gps: null, cod: '', pm: '', lp: ''}; p.cl.push(c);
+        const mc = datos.clientes && r.k.map(k => datos.clientes.get(k)).find(Boolean);   // código, PM y listado del maestro de clientes
+        if (mc){ c.cod = mc.cod; c.pm = mc.pm; c.lp = mc.lp; }
+      }
       if (r.dia >= 0) c.dias.add(r.dia);
       if (!c.gps) for (const k of r.k){ if (datos.gps.has(k)){ c.gps = datos.gps.get(k); break; } }
     });
@@ -281,7 +285,7 @@
     const TODOS = ui.rDia === 0;   // "Todos": la cartera completa de cada repositor, sin filtrar por día
     const f = TODOS ? HOY : fechaDe(ui.rDia), q = normq(ui.q);
     const cuenta = wd => reps.reduce((t, p) => t + p.cl.filter(c => wd === 0 || c.dias.has(wd)).length, 0);
-    const lista = reps.map(p => ({p, cl: p.cl.filter(c => (TODOS || c.dias.has(ui.rDia)) && (!q || normq(c.nombre + ' ' + c.ciudad + ' ' + c.sub).includes(q)))}))
+    const lista = reps.map(p => ({p, cl: p.cl.filter(c => (TODOS || c.dias.has(ui.rDia)) && (!q || normq(c.nombre + ' ' + c.ciudad + ' ' + c.sub + ' ' + c.cod).includes(q)))}))
       .filter(x => x.cl.length || (!q && yo));
     const tot = lista.reduce((t, x) => t + x.cl.length, 0);
     const marcado = (p, c) => { const v = (p.dias.get(f) || new Map()).get(c.sub); return v || null; };
@@ -303,8 +307,8 @@
           ${ab ? `<div class="rt-body">${x.cl.map(c => {
             const v = TODOS ? null : marcado(p, c), dd = DIAS_RUTA.filter(d => c.dias.has(d)).map(d => d === ui.rDia ? `<b>${DIA_C[d]}</b>` : DIA_C[d]).join(', ');
             const ir = c.gps ? `<a class="rt-go" href="https://www.google.com/maps/dir/?api=1&destination=${c.gps[0]},${c.gps[1]}" target="_blank" rel="noopener">${ICO.ir}<span>Ir</span></a>` : '<span class="rt-nogps">Sin GPS</span>';
-            return `<div class="rt-cli ${v ? 'hecho' : ''}"><div class="rt-cb"><b>${esc(c.nombre)}</b><small>${esc(c.ciudad)} · ${dd}${v ? ` · <span class="rt-ok">✓ marcado ${hora(v.e)}${v.s != null ? '–' + hora(v.s) : ''}</span>` : ''}</small></div>
-              <div class="rt-acts"><button type="button" class="rt-fi" data-ficha="${p.vc}|${p.cl.indexOf(c)}">★<span>Ficha</span></button>${ir}</div></div>`;
+            return `<div class="rt-cli ${v ? 'hecho' : ''}"><div class="rt-cb"><b>${esc(c.nombre)}${c.cod ? ` <span class="rt-cod">${esc(c.cod)}</span>` : ''}</b><small>${esc(c.ciudad)} · ${dd}${c.pm ? ` · <span class="rt-pm">PM ${esc(c.pm)}</span>` : ''}${v ? ` · <span class="rt-ok">✓ marcado ${hora(v.e)}${v.s != null ? '–' + hora(v.s) : ''}</span>` : ''}</small></div>
+              <div class="rt-acts"><span class="rt-lp ${c.lp ? '' : 'nolp'}" title="Listado de precios"><b>LP</b><span>${esc(c.lp || '—')}</span></span><button type="button" class="rt-fi" data-ficha="${p.vc}|${p.cl.indexOf(c)}">★<span>Ficha</span></button>${ir}</div></div>`;
           }).join('') || `<p class="vacio">${TODOS ? 'Sin locales en la cartera.' : 'Sin locales este día.'}</p>`}${yo ? '' : `<button type="button" class="rt-cerrar" data-rep="${p.vc}">Cerrar</button>`}</div>` : ''}
         </article>`;
       }).join('') || `<div class="vacio">${q ? 'Ningún local coincide con la búsqueda.' : TODOS ? 'No hay clientes cargados.' : 'Nadie tiene ruta este día.'}</div>`}</div>`;
@@ -491,7 +495,7 @@
       reps.forEach(p => p.cl.forEach(c => {
         if (!c.gps || (ui.mapaDia !== 'todos' && !c.dias.has(+ui.mapaDia))) return;
         const ic = L.divIcon({className: 'pin', html: `<span style="--c:${p.color}"><b>${esc(iniciales(p.nombre))}</b></span>`, iconSize: [30, 36], iconAnchor: [15, 34]});
-        L.marker(c.gps, {icon: ic}).addTo(mapa).bindPopup(`<b>${esc(c.nombre)}</b><br>${esc(c.ciudad)}<br><span style="color:${p.color}">${esc(p.nombre)}</span> · ${[...c.dias].sort().map(d => DIA_C[d]).join(' ')}<br><a href="https://www.google.com/maps/dir/?api=1&destination=${c.gps[0]},${c.gps[1]}" target="_blank" rel="noopener">Cómo llegar ›</a>`);
+        L.marker(c.gps, {icon: ic}).addTo(mapa).bindPopup(`<b>${esc(c.nombre)}</b>${c.cod ? ` <small>${esc(c.cod)}</small>` : ''}<br>${esc(c.ciudad)}${c.lp || c.pm ? `<br>LP ${esc(c.lp || '—')} · PM ${esc(c.pm || '—')}` : ''}<br><span style="color:${p.color}">${esc(p.nombre)}</span> · ${[...c.dias].sort().map(d => DIA_C[d]).join(' ')}<br><a href="https://www.google.com/maps/dir/?api=1&destination=${c.gps[0]},${c.gps[1]}" target="_blank" rel="noopener">Cómo llegar ›</a>`);
         pts.push(c.gps);
       }));
       if (pts.length) mapa.fitBounds(pts, {padding: [36, 36], maxZoom: 14});
