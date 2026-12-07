@@ -6,6 +6,7 @@
 //    · Ruteo      (columnas Vendedor, Desc visita, Subcliente)
 //    · GPS        (columnas latitud y longitud)
 //    · Marcaciones(columnas Cartera, Subcliente, Date, Tipo)
+//    · Clientes   (columnas Subcliente, PM y LP): código, PM y listado
 //  Marcaciones de varios meses: cada mes sale del Excel más nuevo que lo trae.
 // =====================================================================
 (function () {
@@ -85,6 +86,7 @@
     if (col(tit, 'latitud') >= 0 && col(tit, 'longitud') >= 0) return 'gps';
     if (col(tit, 'cartera') >= 0 && col(tit, 'subcliente') >= 0 && col(tit, 'date', 'fecha') >= 0 && col(tit, 'tipo') >= 0) return 'marcaciones';
     if (col(tit, 'vendedor') >= 0 && col(tit, 'desc visita') >= 0 && col(tit, 'subcliente') >= 0) return 'ruteo';
+    if (col(tit, 'subcliente') >= 0 && col(tit, 'pm') >= 0 && col(tit, 'lp') >= 0) return 'clientes';
     return 'otro';
   }
 
@@ -152,6 +154,19 @@
     return out;
   }
 
+  // ---- Maestro de clientes: código, PM (perfil del cliente) y LP (listado de precios) ----
+  function leerClientes(h){
+    const t = h.tit, iS = col(t, 'subcliente'), iP = col(t, 'pm'), iL = col(t, 'lp');
+    const txt = v => v == null ? '' : String(v).trim();
+    const m = new Map();
+    h.filas.forEach(f => {
+      const cl = claves(f[iS]); if (!cl.cod) return;
+      const d = {cod: cl.cod, pm: txt(f[iP]), lp: txt(f[iL])};
+      cl.k.forEach(k => { if (!m.has(k)) m.set(k, d); });
+    });
+    return m;
+  }
+
   // ---- Marcas foco (Excel "Marcas Focos - Sugerido - Direccionamiento"): canal MAYORISTAS ----
   function leerMarcasFoco(mf){
     // Sugerido: columnas del bloque "MODERNO MAYORISTAS" (segmento 1 y 2: pedido por check out y góndola)
@@ -212,7 +227,8 @@
         return xs[mejor];
       };
       const x0 = n => n;   // sin fecha: se compara por nombre
-      const rx = await masNuevo('ruteo'), gx = await masNuevo('gps');
+      const rx = await masNuevo('ruteo'), gx = await masNuevo('gps'), cx = await masNuevo('clientes');
+      const clientes = cx ? leerClientes(cx.h) : new Map();
       const ruteo = rx ? leerRuteo(rx.h) : [];
       const gps = gx ? leerGps(gx.h) : new Map();
       // marcaciones: por cada mes, el Excel que trae la fecha más nueva de ese mes
@@ -225,7 +241,7 @@
       const marcas = [...porMes.values()].reduce((a, v) => a.concat(v.rs), []);
       const mfx = leidos.filter(x => x.t === 'marcasfoco').pop(), vx = await masNuevo('ventas');
       const marcasFoco = mfx ? leerMarcasFoco(mfx.h.mf) : null, ventas = vx ? leerVentas(vx.h) : null;
-      return {ruteo, gps, marcas, marcasFoco, ventas, archivos: {ruteo: rx && rx.f.name, gps: gx && gx.f.name, marcas: [...porMes.entries()].map(([m, v]) => m + ': ' + v.de), marcasFoco: mfx && mfx.f.name, ventas: vx && vx.f.name}};
+      return {ruteo, gps, marcas, marcasFoco, ventas, clientes, archivos: {clientes: cx && cx.f.name, ruteo: rx && rx.f.name, gps: gx && gx.f.name, marcas: [...porMes.entries()].map(([m, v]) => m + ': ' + v.de), marcasFoco: mfx && mfx.f.name, ventas: vx && vx.f.name}};
     })();
     cache.catch(() => { cache = null; });
     return cache;
