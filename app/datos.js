@@ -60,7 +60,9 @@
     return {tit: [], filas: [], arriba: []};
   }
   async function hoja(f){
-    const r = await fetch('datos/' + encodeURIComponent(f.name), {cache: 'force-cache'});
+    let r = await fetch('datos/' + encodeURIComponent(f.name), {cache: 'force-cache'});
+    // si quedó guardado un "no encontrado" (Excel recién subido), se vuelve a pedir al servidor
+    if (!r.ok) r = await fetch('datos/' + encodeURIComponent(f.name), {cache: 'reload'});
     if (!r.ok) throw new Error('No se pudo bajar ' + f.name);
     const buf = new Uint8Array(await r.arrayBuffer());
     // Excel de marcas foco (varias hojas): se leen solo las hojas que usa la app
