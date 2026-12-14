@@ -34,6 +34,12 @@ const CLAVES_REPOSITOR = {
   "TM2315": "h:kyjf7th",
 };
 
+// Carteras VACANTES (sin repositor asignado todavía).
+// Entran sin contraseña y se ven con el cartel "Vacante".
+// Agregá acá el código de la cartera, entre comillas. Ej.: const VACANTES = ["TM2118"];
+// (También funciona si en el Excel de ruteo el nombre del repositor dice "VACANTE".)
+const VACANTES = [];
+
 // Vista general (las dos supervisoras): analista / jefatura
 const CLAVE_GENERAL = "h:k1e3ujbq";
 
