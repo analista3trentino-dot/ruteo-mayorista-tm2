@@ -741,3 +741,9 @@ html.sin-gap .an-cuerpo > * + *{margin-top:4px;}
 .tf-vstk-f em{font-style:normal; font-weight:800;} .tf-vstk-f em.sube{color:#0B8A5F;} .tf-vstk-f em.baja{color:#C92A2A;}
 .an-lbl[hidden], #anCapa [hidden]{display:none !important;}
 .tf-stk .tf-sku-n{min-width:0; white-space:normal; overflow-wrap:anywhere;}
+
+/* ===== Carteras vacantes ===== */
+.po-vac,.rt-vac{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;background:#E7ECF3;color:#5A6B86;font-size:.62rem;font-weight:800;letter-spacing:.04em;text-transform:uppercase;vertical-align:middle;}
+.po-btn.vac .po-av{background:#8894A8 !important;color:#fff;}
+.po-btn.vac b{color:#55627A;}
+.rt-card .rt-vac{font-size:.58rem;}
