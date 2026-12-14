@@ -23,6 +23,10 @@
   const hora = m => m == null ? '—' : p2(Math.floor(m / 60)) + ':' + p2(Math.round(m % 60));
   const huella = s => { let h = 5381; for (const ch of String(s)) h = ((h << 5) + h + ch.charCodeAt(0)) | 0; return 'k' + (h >>> 0).toString(36); };
   const coincide = (txt, guardada) => { const g = String(guardada || ''); return g.startsWith('h:') ? huella(String(txt).trim()) === g.slice(2) : String(txt).trim() === g; };
+  const VACANTES_SET = new Set((typeof VACANTES !== 'undefined' ? VACANTES : []).map(String));
+  const esVacante = p => !!p && (VACANTES_SET.has(p.vc) || /vacante/i.test(p.nombre || ''));
+  const REPN = typeof REPOSITORES !== 'undefined' ? REPOSITORES : {};   // nombres por cartera (vendedores.js)
+  if (typeof SUP_NOMBRES !== 'undefined') Object.keys(SUP_NOMBRES).forEach(k => { if (SUPERVISORAS[k]) SUPERVISORAS[k].nombre = SUP_NOMBRES[k]; });   // nombres de supervisoras (vendedores.js)
   const COLORES = ['#0F766E', '#E8604C', '#7C5CDB', '#E39B0B', '#2563EB', '#DB2777', '#0891B2', '#65A30D', '#C2410C', '#4F46E5', '#059669', '#B45309'];
   const ICO = {
     hoy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/><circle cx="12" cy="15" r="1.6" fill="currentColor"/></svg>',
@@ -45,11 +49,13 @@
   function sesion(){
     try {
       const s = JSON.parse(localStorage.getItem(SES_K) || 'null'); if (!s) return null;
+      if (s.rol === 'rep' && s.h === 'VAC') return s;
       const g = s.rol === 'sup' ? (SUPERVISORAS[s.id] || {}).clave : s.rol === 'rep' ? CLAVES_REPOSITOR[s.id] : CLAVE_GENERAL;
       return g && s.h === huella(g) ? s : null;   // si cambió la contraseña, vuelve a pedirla
     } catch(e){ return null; }
   }
   function guardarSesion(rol, id){
+    if (rol === 'rep' && esVacante(REP.get(id))){ try { localStorage.setItem(SES_K, JSON.stringify({rol, id, h: 'VAC'})); } catch(e){} return; }
     const g = rol === 'sup' ? SUPERVISORAS[id].clave : rol === 'rep' ? CLAVES_REPOSITOR[id] : CLAVE_GENERAL;
     try { localStorage.setItem(SES_K, JSON.stringify({rol, id, h: huella(g)})); } catch(e){}
   }
@@ -76,7 +82,13 @@
     });
     // repositores que marcan pero no están en el ruteo
     datos.marcas.forEach(m => { if (!REP.has(m.vc)) REP.set(m.vc, {vc: m.vc, nombre: titulo(m.quien), zona: '', sup: supDe.get(m.vc) || m.spv, cl: [], dias: new Map(), color: ''}); });
+    // nombres definidos a mano en vendedores.js (y carteras listadas aunque no tengan datos aún)
+    Object.keys(REPN).forEach(vc => {
+      if (!REP.has(vc)) REP.set(vc, {vc, nombre: '', zona: '', sup: supDe.get(vc) || '', cl: [], dias: new Map(), color: ''});
+      const p = REP.get(vc); p.nombre = titulo(REPN[vc]); if (!p.sup) p.sup = supDe.get(vc) || '';
+    });
     REPS = [...REP.values()].sort((a, b) => a.sup === b.sup ? a.vc.localeCompare(b.vc) : a.sup.localeCompare(b.sup));
+    REPS.forEach(p => { if (esVacante(p)) p.nombre = 'Cartera vacante'; });   // nombre uniforme para las carteras sin repositor
     REPS.forEach((p, i) => p.color = COLORES[i % COLORES.length]);
     // marcaciones → visitas por repositor y día: {cliente, entrada, salida}
     datos.marcas.forEach(m => {
@@ -138,7 +150,7 @@
     const s = sesion();
     const box = document.createElement('div'); box.id = 'portada'; box.className = 'portada';
     const tel = String(SOPORTE.telefono).replace(/\D/g, '').replace(/^0/, '595');
-    const nom = s ? String(nombreSesion(s)).split(' ')[0] : '';
+    const nom = s && !(s.rol === 'rep' && s.h === 'VAC') ? String(nombreSesion(s)).split(' ')[0] : '';
     const seguir = s ? `<span class="po-av${s.rol === 'sup' ? ' s' : s.rol === 'gen' ? ' j' : ''}" ${s.rol === 'rep' ? `style="background:${(REP.get(s.id) || {}).color}"` : ''}>${s.rol === 'gen' ? ICO_P.gen : esc(iniciales(nombreSesion(s)))}</span><span class="po-txt"><small>Continuar como</small><b>${esc(nombreSesion(s))}</b><em>${s.rol === 'sup' ? 'Supervisora · ' + s.id : s.rol === 'rep' ? 'Repositor · ' + s.id : 'Vista general · TM2'}</em></span><span class="po-ir">${ICO_P.flecha}</span>` : '';
     box.innerHTML = `
       <div class="po-fondo" aria-hidden="true">
@@ -180,17 +192,19 @@
         <button type="button" class="po-btn" data-rol="gen"><span class="po-ic">${ICO_P.gen}</span><span><b>Vista general</b><small>Jefatura · las dos supervisoras</small></span></button>`;
       opc.querySelectorAll('[data-rol]').forEach(b => b.onclick = () => elegirRol(b.dataset.rol));
     };
-    const persona = x => `<button type="button" class="po-btn" data-k="${x.k}"><span class="po-av" style="--c:${x.c || '#2E5BFF'}">${esc(iniciales(x.n))}</span><span><b>${esc(x.n)}</b><small>${esc(x.s)}</small></span></button>`;
+    const persona = x => `<button type="button" class="po-btn${x.vac ? ' vac' : ''}" data-k="${x.k}"${x.vac ? ' data-vac="1"' : ''}><span class="po-av" style="--c:${x.vac ? '#8894A8' : (x.c || '#2E5BFF')}">${x.vac ? '—' : esc(iniciales(x.n))}</span><span><b>${esc(x.n)}</b><small>${esc(x.s)}</small></span></button>`;
     const elegirRol = r => {
       rol = r; elegido = null; $('ptClave').hidden = true;
       if (r === 'gen'){ elegido = 'GENERAL'; pedirClave('Contraseña de la vista general'); return; }
       const volver = `<button type="button" class="po-volver" id="ptVolver">${ICO_P.volver}Volver</button>`;
       if (r === 'sup') opc.innerHTML = volver + `<p class="po-grupo">Elegí tu nombre</p>` + Object.entries(SUPERVISORAS).map(([k, v]) => persona({k, n: v.nombre, s: k + ' · ' + v.zona, c: '#0EA371'})).join('');
-      else opc.innerHTML = volver + Object.keys(SUPERVISORAS).concat(['']).map(sk => { const ps = REPS.filter(p => (p.sup || '') === sk); if (!ps.length) return ''; return `<p class="po-grupo">${sk ? 'Equipo de ' + esc(SUPERVISORAS[sk].nombre) : 'Otros'}</p>` + ps.map(p => persona({k: p.vc, n: p.nombre, s: p.vc + (p.zona ? ' · ' + p.zona : ''), c: p.color})).join(''); }).join('');
+      else opc.innerHTML = volver + Object.keys(SUPERVISORAS).concat(['']).map(sk => { const ps = REPS.filter(p => (p.sup || '') === sk); if (!ps.length) return ''; return `<p class="po-grupo">${sk ? 'Equipo de ' + esc(SUPERVISORAS[sk].nombre) : 'Otros'}</p>` + ps.map(p => persona({k: p.vc, n: p.nombre, s: p.vc + (p.zona ? ' · ' + p.zona : ''), c: p.color, vac: esVacante(p)})).join(''); }).join('');
       $('ptVolver').onclick = roles;
       opc.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
         opc.querySelectorAll('[data-k]').forEach(x => x.classList.toggle('on', x === b));
-        elegido = b.dataset.k; pedirClave('Contraseña de ' + b.querySelector('b').textContent.split(' ').slice(0, 2).join(' '));
+        elegido = b.dataset.k;
+        if (b.dataset.vac){ guardarSesion('rep', elegido); entrar(); return; }
+        pedirClave('Contraseña de ' + b.querySelector('b').textContent.split(' ').slice(0, 2).join(' '));
       });
       box.scrollTo({top: opc.offsetTop - 20, behavior: 'smooth'});
     };
@@ -253,8 +267,8 @@
     const puedeXls = S.rol === 'sup' || S.rol === 'gen';
     $('cab').innerHTML = `<div class="brand-top"><div class="logo-chip"><img src="imagenes/logo-trentino.png" alt="Trentino S.A." /></div>
         <div class="top-actions"><button type="button" class="cambiar-btn" id="cabSalir">Salir</button><div class="today-badge">${DIA_L[d.getDay()].replace(/^./, c => c.toUpperCase())}, ${d.getDate()} ${MES[d.getMonth()].slice(0, 3)}.</div></div></div>
-      <div class="title-row"><h1>Hola, ${esc(String(n).split(' ')[0])}${S.rol === 'gen' ? '' : ` <span>${esc(S.id)}</span>`}</h1>
-        <p class="credit">${S.rol === 'sup' ? 'Supervisora · ' + esc(SUPERVISORAS[S.id].zona) + ' · ' + visibles().length + ' repositores' : S.rol === 'rep' ? 'Repositor · Canal Mayorista TM2' : 'Canal Mayorista TM2 · las dos supervisoras'}</p></div>
+      <div class="title-row"><h1>${(S.rol === 'rep' && esVacante(REP.get(S.id))) ? `Cartera vacante <span>${esc(S.id)}</span>` : `Hola, ${esc(String(n).split(' ')[0])}${S.rol === 'gen' ? '' : ` <span>${esc(S.id)}</span>`}`}</h1>
+        <p class="credit">${(S.rol === 'rep' && esVacante(REP.get(S.id))) ? 'Sin repositor asignado · Canal Mayorista TM2' : S.rol === 'sup' ? 'Supervisora · ' + esc(SUPERVISORAS[S.id].zona) + ' · ' + visibles().length + ' repositores' : S.rol === 'rep' ? 'Repositor · Canal Mayorista TM2' : 'Canal Mayorista TM2 · las dos supervisoras'}</p></div>
       ${puedeXls && window.Ficha && Ficha.excelSugerido ? `<button type="button" class="top-xls" id="cabXls">${XLS_I}<span><b>Descargar sugerido Mayoristas</b><small>Marcas prioritarias y sugerido del canal Mayorista (Excel)</small></span></button>` : ''}`;
     $('cabSalir').onclick = () => { if (confirmarSalir()) salir(); };
     if ($('cabXls')) $('cabXls').onclick = () => Ficha.excelSugerido();
@@ -300,7 +314,7 @@
         return `<article class="rt-card ${ab ? 'open' : ''}" style="--c:${p.color}; animation-delay:${Math.min(k, 12) * 25}ms">
           <button type="button" class="rt-head" ${yo ? '' : `data-rep="${p.vc}"`}>
             <span class="rt-av">${esc(iniciales(p.nombre))}</span>
-            <span class="rt-info"><small>${p.vc}${S.rol === 'gen' && p.sup ? ' · ' + esc(SUPERVISORAS[p.sup] ? SUPERVISORAS[p.sup].nombre.split(' ')[0] : p.sup) : ''}</small><b>${esc(p.nombre)}</b><span>${esc(p.zona || '')}</span></span>
+            <span class="rt-info"><small>${p.vc}${S.rol === 'gen' && p.sup ? ' · ' + esc(SUPERVISORAS[p.sup] ? SUPERVISORAS[p.sup].nombre.split(' ')[0] : p.sup) : ''}</small><b>${esc(p.nombre)}${esVacante(p) ? ' <i class="rt-vac">Sin repositor</i>' : ''}</b><span>${esc(p.zona || '')}</span></span>
             <span class="rt-n"><b>${x.cl.length}</b><small>${x.cl.length === 1 ? 'local' : 'locales'}</small>${!TODOS && f <= (ULT || '') && hechos ? `<em>${hechos} marcados</em>` : ''}</span>
             ${yo ? '' : `<span class="rt-chev">${ICO.chev}</span>`}
           </button>
@@ -383,6 +397,7 @@
   }
   // Resumen del equipo: llegadas tarde, salidas temprano, rutas incompletas, sin marcar, fuera de ruta
   function resumenEquipo(reps, fs){
+    reps = reps.filter(p => !esVacante(p));
     const lim = min(HORA_ENTRADA), sal = min(H_SALIDA), dias = fs.filter(f => !enCurso(f));
     const g = {tarde: new Map(), temprano: new Map(), incompleta: new Map(), sinMarcar: new Map(), fuera: new Map()};
     const suma = (m, p, n) => m.set(p, (m.get(p) || 0) + (n || 1));
@@ -419,7 +434,7 @@
     if (!SEMS.includes(ui.vSem)) ui.vSem = lunesDe(ui.vDia);
     const modo = ui.vModo || 'dia', esDia = modo === 'dia', esSem = modo === 'semana', esMes = modo === 'mes';
     const fs = esDia ? [ui.vDia] : esSem ? DS.filter(d => lunesDe(d) === ui.vSem) : DS.filter(d => d.startsWith(ui.vMes));
-    const filas = reps.map(p => {
+    const filas = (yo ? reps : reps.filter(p => !esVacante(p))).map(p => {
       if (esDia){ const x = delDia(p, ui.vDia), marco = x.horas.visitas > 0; return {p, x, a: marco ? x.si.length : 0, b: marco ? x.toca : 0, sinMarcar: !marco && x.toca ? 1 : 0, fuera: x.fuera.length}; }
       const x = delRango(p, fs); return {p, x, a: x.hechas, b: x.prog, sinMarcar: x.sinMarcar, fuera: x.fuera};
     }).filter(f => f.b || f.sinMarcar || (esDia && f.x.horas.visitas));
