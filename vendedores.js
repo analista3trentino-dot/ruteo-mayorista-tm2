@@ -22,7 +22,7 @@ const REPOSITORES = {
   "TM2112": "CINTHIA CORONEL",       // Pv. Ind Itauguá
   "TM2115": "SONIA CABRERA",         // Pv. Ind San Cayetano / Vdr Cañada
   "TM2117": "ADA OVELAR",            // Pv. Ind Areguá
-  "TM2211": "THOBYAS ESTIGARRIBIA",  // Pv. Ind Ahorrazo SL / R2
+  "TM2211": "VACANTE",  // Pv. Ind Ahorrazo SL / R2
   "TM2212": "DONALD FERREIRA",       // Pv. Ind Capiatá R1 / Ahorrazo
 
   // ---------- Equipo de Emilia Grossi (TM22) ----------
