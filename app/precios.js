@@ -73,6 +73,102 @@
     const e = new Error('Sin columnas de precios'); e.formato = true; throw e;
   }
 
+  // ---- Stock (lee el reporte de stock de la app TR1, por el mismo origen) ----
+  const Stock = (function () {
+    const TR1_REPO = 'ruteo-app-mariza';
+    const ES_STOCK = n => /stock|existencia/i.test(n) || /\.pdf$/i.test(n);
+    const owner = () => { const m = location.hostname.match(/^([\w-]+)\.github\.io$/); return m ? m[1] : (window.TR1_OWNER || 'analista3trentino-dot'); };
+    const baseTR1 = () => (/\.github\.io$/i.test(location.hostname)) ? (location.origin + '/' + TR1_REPO) : (window.TR1_BASE || ('/' + TR1_REPO));
+    const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+    let libPdf = null;
+    function cargarPdf(){
+      if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+      if (libPdf) return libPdf;
+      libPdf = new Promise((ok, mal) => {
+        const s = document.createElement('script'); s.src = PDFJS + 'pdf.min.js';
+        s.onload = () => { if (!window.pdfjsLib) return mal(new Error('pdf')); window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js'; ok(window.pdfjsLib); };
+        s.onerror = () => { libPdf = null; mal(new Error('pdf')); };
+        document.head.appendChild(s);
+      });
+      return libPdf;
+    }
+    function cant(t){ t = String(t).trim(); if (/^-?\d{1,3}([.,]\d{3})+$/.test(t)) return +t.replace(/[.,]/g, ''); return +t.replace(/\./g, '').replace(',', '.') || 0; }
+    async function leerPdf(buf){
+      const pdfjs = await cargarPdf();
+      const doc = await pdfjs.getDocument({data: new Uint8Array(buf.slice(0))}).promise;
+      const out = {};
+      for (let p = 1; p <= doc.numPages; p++){
+        const page = await doc.getPage(p), tc = await page.getTextContent();
+        const ancho = page.view ? page.view[2] : 600;
+        const its = tc.items.map(i => ({s: String(i.str || '').trim(), x: i.transform[4], y: i.transform[5]})).filter(i => i.s);
+        const arts = its.filter(i => /^\d+-\S/.test(i.s) && i.x < ancho * 0.6);
+        const cants = its.filter(i => /^-?\d[\d.,]*$/.test(i.s) && i.x > ancho * 0.6);
+        const usadas = new Set();
+        arts.forEach(a => { let mejor = -1, dist = 15; cants.forEach((c, k) => { if (usadas.has(k)) return; const d = Math.abs(c.y - a.y); if (d < dist){ dist = d; mejor = k; } }); if (mejor < 0) return; usadas.add(mejor); const m = a.s.match(/^(\d+)-/); if (!m) return; const cod = m[1]; out[cod] = (out[cod] || 0) + cant(cants[mejor].s); });
+      }
+      return out;
+    }
+    function leerExcel(buf){
+      const wb = XLSX.read(new Uint8Array(buf), {type: 'array'});
+      const nm = s => String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+      for (const sn of wb.SheetNames){
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], {header: 1, raw: true, defval: null, blankrows: false});
+        for (let i = 0; i < Math.min(rows.length, 30); i++){
+          const h = (rows[i] || []).map(nm);
+          const cC = h.findIndex(x => x === 'codigo' || x === 'cod articulo' || x === 'cod'), cQ = h.findIndex(x => /^cant|stock|existencia|saldo/.test(x));
+          if (cC < 0 || cQ < 0) continue;
+          const out = {};
+          for (let k = i + 1; k < rows.length; k++){ const r = rows[k]; if (!r || r[cC] == null) continue; const c = String(r[cC]).trim().replace(/-.*$/, ''); if (!/^\d+$/.test(c)) continue; const q = typeof r[cQ] === 'number' ? r[cQ] : cant(r[cQ]); out[c] = (out[c] || 0) + q; }
+          return out;
+        }
+      }
+      return null;
+    }
+    async function fechaCommit(name){
+      const k = 'tm2_stf_' + name; try { const c = localStorage.getItem(k); if (c) return c; } catch(e){}
+      try { const x = await fetch(`https://api.github.com/repos/${owner()}/${TR1_REPO}/commits?per_page=1&path=${encodeURIComponent('datos/' + name)}`); const j = await x.json(); const d = (j[0] && j[0].commit && j[0].commit.committer.date) || ''; if (d) try { localStorage.setItem(k, d); } catch(e){} return d; } catch(e){ return ''; }
+    }
+    const S = { listo: false, cargando: null, minimo: (typeof window.STOCK_MINIMO !== 'undefined' ? +window.STOCK_MINIMO : 1000), actual: null, archivo: '', fecha: '',
+      de: cod => S.listo ? (S.actual[String(cod)] || 0) : null,
+      cargar(){
+        if (S.cargando) return S.cargando;
+        S.cargando = (async () => {
+          let lista;
+          try { const x = await fetch(`https://api.github.com/repos/${owner()}/${TR1_REPO}/contents/datos`, {cache: 'no-cache'}); if (!x.ok) throw 0; lista = (await x.json()).filter(f => f.type === 'file' && ES_STOCK(f.name)).map(f => ({name: f.name, sha: f.sha})); }
+          catch(e){ return; }
+          if (!lista.length) return;
+          for (const f of lista) f.fecha = await fechaCommit(f.name);
+          lista.sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
+          for (const f of lista){
+            try {
+              const k = 'tm2_stk_' + f.sha; let items = null;
+              try { const c = JSON.parse(localStorage.getItem(k) || 'null'); if (c) items = c; } catch(_){}
+              if (!items){
+                const r = await fetch(baseTR1() + '/datos/' + encodeURIComponent(f.name), {cache: 'force-cache'});
+                if (!r.ok) continue;
+                const buf = await r.arrayBuffer();
+                const esPdf = /\.pdf$/i.test(f.name) || new TextDecoder().decode(new Uint8Array(buf.slice(0, 5))) === '%PDF-';
+                items = esPdf ? await leerPdf(buf) : leerExcel(buf);
+                if (items && Object.keys(items).length){ try { localStorage.setItem(k, JSON.stringify(items)); } catch(_){} }
+              }
+              if (items && Object.keys(items).length){ S.actual = items; S.archivo = f.name; S.fecha = f.fecha; S.listo = true; return; }
+            } catch(e){ /* probar el siguiente */ }
+          }
+        })();
+        return S.cargando;
+      }
+    };
+    return S;
+  })();
+  function chipStock(cod){
+    if (!Stock.listo) return '';
+    const q = Stock.de(cod); if (q == null) return '';
+    if (q >= Stock.minimo) return `<span class="lp-stock ok">Stock ${gs(q)}</span>`;
+    if (q > 0) return `<span class="lp-stock bajo">Stock bajo · ${gs(q)}</span>`;
+    return `<span class="lp-stock no">Sin stock</span>`;
+  }
+  function pedirStock(){ if (!Stock.listo) Stock.cargar().then(() => { const v = $('lpSheet'); if (v && !v.hidden) pintar(); }); }
+
   // ---- Datos ----
   let productos = null, cargando = null, error = '', sinRed = false;
   let LISTAS = [];   // [{id, fecha, archivo}]
@@ -172,7 +268,7 @@
     const v = $('lpSheet'); v.hidden = false; v.scrollTop = 0;
     document.body.classList.add('lp-abierta');
     try { history.pushState({lp: 1}, ''); } catch (e){}
-    pintar(); cargar();
+    pintar(); cargar(); pedirStock();
   }
 
   const listasVis = () => modo.lista ? LISTAS.filter(L => L.id === modo.lista) : LISTAS;
@@ -195,7 +291,7 @@
     const precios = listasVis().map(L => { const pr = p.precios[L.id]; return pr ? `<div class="lp-price"><b>${gs(pr.u)}</b><span>caja ${gs(pr.c)}</span></div>` : `<div class="lp-price none"><b>—</b><span>sin precio</span></div>`; }).join('');
     return `<article class="lp-item">
       <div class="lp-info"><div class="lp-desc">${resaltar(p.desc)}</div>
-        <div class="lp-meta"><span class="lp-ref">${resaltar(p.ref)}</span><span class="lp-pcod">${resaltar(p.cod)}</span></div></div>
+        <div class="lp-meta">${chipStock(p.cod)}<span class="lp-ref">${resaltar(p.ref)}</span><span class="lp-pcod">${resaltar(p.cod)}</span></div></div>
       ${precios}</article>`;
   }
   function pintar(){
@@ -218,6 +314,7 @@
     }
     const res = filtrar();
     const fTxt = LV.filter(L => L.fecha).map(L => `LP ${esc(L.id)} actualizada el ${L.fecha.toLocaleDateString('es-PY', {day: 'numeric', month: 'short', year: 'numeric'})}`);
+    if (Stock.listo && Stock.fecha){ try { fTxt.push(`Stock al ${new Date(Stock.fecha).toLocaleDateString('es-PY', {day: 'numeric', month: 'short', year: 'numeric'})}`); } catch(e){} }
     $('pvResumen').innerHTML = `${conPrecio().length.toLocaleString('es-PY')} productos, en guaraníes por unidad y por caja.${fTxt.length ? `<br><span class="lp-fecha">${fTxt.join(' · ')}</span>` : ''}`;
     if (!res.length){
       lista.innerHTML = `<div class="lp-state"><b>No hay productos con "${esc($('pvBuscar').value.trim())}"</b><span>Probá con otra palabra, el código o el código de barras.</span><button type="button" class="lp-btn" id="pvReset">Ver todos</button></div>`;
@@ -230,5 +327,5 @@
     document.documentElement.style.setProperty('--lp-n', LV.length || 1);
   }
 
-  window.Precios = { abrirCliente, cerrar, mostrar(){ armar(); pintar(); cargar(); } };
+  window.Precios = { abrirCliente, cerrar, mostrar(){ armar(); pintar(); cargar(); pedirStock(); } };
 })();
