@@ -777,6 +777,10 @@ body.lp-abierta{overflow:hidden;}
 .lp-desc mark,.lp-pcod mark,.lp-ref mark{background:#FFF1A8; color:inherit; border-radius:3px; padding:0 1px;}
 .lp-meta{display:flex; flex-wrap:wrap; gap:6px 10px; margin-top:3px; font-size:.74rem; color:var(--txt-3);}
 .lp-ref{color:var(--txt-2);} .lp-pcod{font-variant-numeric:tabular-nums;}
+.lp-stock{padding:1px 8px; border-radius:99px; font-size:.7rem; font-weight:700; white-space:nowrap;}
+.lp-stock.ok{background:var(--tf-verde-s); color:var(--esmeralda-osc);}
+.lp-stock.bajo{background:var(--hoy-suave); color:var(--oro-osc);}
+.lp-stock.no{background:var(--tf-rojo-s); color:var(--tf-rojo);}
 .lp-price{text-align:right; min-width:78px;}
 .lp-price b{display:block; font-family:var(--f-tit); font-size:1.05rem; font-weight:800; color:var(--txt); font-variant-numeric:tabular-nums;}
 .lp-price span{font-size:.68rem; color:var(--txt-3); white-space:nowrap;}
