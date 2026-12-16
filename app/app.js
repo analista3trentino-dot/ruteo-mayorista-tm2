@@ -322,7 +322,7 @@
             const v = TODOS ? null : marcado(p, c), dd = DIAS_RUTA.filter(d => c.dias.has(d)).map(d => d === ui.rDia ? `<b>${DIA_C[d]}</b>` : DIA_C[d]).join(', ');
             const ir = c.gps ? `<a class="rt-go" href="https://www.google.com/maps/dir/?api=1&destination=${c.gps[0]},${c.gps[1]}" target="_blank" rel="noopener">${ICO.ir}<span>Ir</span></a>` : '<span class="rt-nogps">Sin GPS</span>';
             return `<div class="rt-cli ${v ? 'hecho' : ''}"><div class="rt-cb"><b>${esc(c.nombre)}${c.cod ? ` <span class="rt-cod">${esc(c.cod)}</span>` : ''}</b><small>${esc(c.ciudad)} · ${dd}${c.pm ? ` · <span class="rt-pm">PM ${esc(c.pm)}</span>` : ''}${v ? ` · <span class="rt-ok">✓ marcado ${hora(v.e)}${v.s != null ? '–' + hora(v.s) : ''}</span>` : ''}</small></div>
-              <div class="rt-acts"><span class="rt-lp ${c.lp ? '' : 'nolp'}" title="Listado de precios"><b>LP</b><span>${esc(c.lp || '—')}</span></span><button type="button" class="rt-fi" data-ficha="${p.vc}|${p.cl.indexOf(c)}">★<span>Ficha</span></button>${ir}</div></div>`;
+              <div class="rt-acts"><button type="button" class="rt-lp ${c.lp ? '' : 'nolp'}"${c.lp ? ` data-lp="${p.vc}|${p.cl.indexOf(c)}"` : ' disabled'} title="Ver lista de precios"><b>LP</b><span>${esc(c.lp || '—')}</span></button><button type="button" class="rt-fi" data-ficha="${p.vc}|${p.cl.indexOf(c)}">★<span>Ficha</span></button>${ir}</div></div>`;
           }).join('') || `<p class="vacio">${TODOS ? 'Sin locales en la cartera.' : 'Sin locales este día.'}</p>`}${yo ? '' : `<button type="button" class="rt-cerrar" data-rep="${p.vc}">Cerrar</button>`}</div>` : ''}
         </article>`;
       }).join('') || `<div class="vacio">${q ? 'Ningún local coincide con la búsqueda.' : TODOS ? 'No hay clientes cargados.' : 'Nadie tiene ruta este día.'}</div>`}</div>`;
@@ -332,6 +332,7 @@
     main.querySelectorAll('[data-wd]').forEach(b => b.onclick = () => { ui.rDia = +b.dataset.wd; pintar(); });
     main.querySelectorAll('[data-rep]').forEach(b => b.onclick = () => { const k = b.dataset.rep; ui.abiertos.has(k) ? ui.abiertos.delete(k) : ui.abiertos.add(k); pintar(); });
     main.querySelectorAll('[data-ficha]').forEach(b => b.onclick = () => { const [vc, i] = b.dataset.ficha.split('|'); const p = REP.get(vc); if (window.Ficha) Ficha.abrir(p, p.cl[+i], {sup: S.rol !== 'rep', quien: nombreSesion(S)}); });
+    main.querySelectorAll('[data-lp]').forEach(b => b.onclick = () => { const [vc, i] = b.dataset.lp.split('|'); const p = REP.get(vc); const c = p.cl[+i]; if (window.Precios) Precios.abrirCliente({nombre: c.nombre, codigo: c.cod, lp: c.lp, pm: c.pm}); });
   }
 
   // ==================================================================
