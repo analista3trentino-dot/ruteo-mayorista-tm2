@@ -322,7 +322,7 @@
             const v = TODOS ? null : marcado(p, c), dd = DIAS_RUTA.filter(d => c.dias.has(d)).map(d => d === ui.rDia ? `<b>${DIA_C[d]}</b>` : DIA_C[d]).join(', ');
             const ir = c.gps ? `<a class="rt-go" href="https://www.google.com/maps/dir/?api=1&destination=${c.gps[0]},${c.gps[1]}" target="_blank" rel="noopener">${ICO.ir}<span>Ir</span></a>` : '<span class="rt-nogps">Sin GPS</span>';
             return `<div class="rt-cli ${v ? 'hecho' : ''}"><div class="rt-cb"><b>${esc(c.nombre)}${c.cod ? ` <span class="rt-cod">${esc(c.cod)}</span>` : ''}</b><small>${esc(c.ciudad)} · ${dd}${c.pm ? ` · <span class="rt-pm">PM ${esc(c.pm)}</span>` : ''}${v ? ` · <span class="rt-ok">✓ marcado ${hora(v.e)}${v.s != null ? '–' + hora(v.s) : ''}</span>` : ''}</small></div>
-              <div class="rt-acts"><button type="button" class="rt-lp ${c.lp ? '' : 'nolp'}"${c.lp ? ` data-lp="${p.vc}|${p.cl.indexOf(c)}"` : ' disabled'} title="Ver lista de precios"><b>LP</b><span>${esc(c.lp || '—')}</span></button><button type="button" class="rt-fi" data-ficha="${p.vc}|${p.cl.indexOf(c)}">★<span>Ficha</span></button>${ir}</div></div>`;
+              <div class="rt-acts"><button type="button" class="rt-lp ${c.lp ? '' : 'nolp'}"${c.lp ? ` data-lp="${p.vc}|${p.cl.indexOf(c)}"` : ' disabled'} title="Ver lista de precios"><b>LP</b><span>${esc(c.lp || '—')}</span></button><button type="button" class="rt-fi" data-ficha="${p.vc}|${p.cl.indexOf(c)}">★<span>Ficha</span></button>${ir}</div>${window.Ultima ? window.Ultima.html(c.k) : ''}</div>`;
           }).join('') || `<p class="vacio">${TODOS ? 'Sin locales en la cartera.' : 'Sin locales este día.'}</p>`}${yo ? '' : `<button type="button" class="rt-cerrar" data-rep="${p.vc}">Cerrar</button>`}</div>` : ''}
         </article>`;
       }).join('') || `<div class="vacio">${q ? 'Ningún local coincide con la búsqueda.' : TODOS ? 'No hay clientes cargados.' : 'Nadie tiene ruta este día.'}</div>`}</div>`;
@@ -332,7 +332,7 @@
     main.querySelectorAll('[data-wd]').forEach(b => b.onclick = () => { ui.rDia = +b.dataset.wd; pintar(); });
     main.querySelectorAll('[data-rep]').forEach(b => b.onclick = () => { const k = b.dataset.rep; ui.abiertos.has(k) ? ui.abiertos.delete(k) : ui.abiertos.add(k); pintar(); });
     main.querySelectorAll('[data-ficha]').forEach(b => b.onclick = () => { const [vc, i] = b.dataset.ficha.split('|'); const p = REP.get(vc); if (window.Ficha) Ficha.abrir(p, p.cl[+i], {sup: S.rol !== 'rep', quien: nombreSesion(S)}); });
-    main.querySelectorAll('[data-lp]').forEach(b => b.onclick = () => { const [vc, i] = b.dataset.lp.split('|'); const p = REP.get(vc); const c = p.cl[+i]; if (window.Precios) Precios.abrirCliente({nombre: c.nombre, codigo: c.cod, lp: c.lp, pm: c.pm}); });
+    main.querySelectorAll('[data-lp]').forEach(b => b.onclick = () => { const [vc, i] = b.dataset.lp.split('|'); const p = REP.get(vc); const c = p.cl[+i]; if (window.Precios) Precios.abrirCliente({nombre: c.nombre, codigo: c.cod, alias: c.k, lp: c.lp, pm: c.pm}); });
   }
 
   // ==================================================================
@@ -369,6 +369,7 @@
     const lista = [...porCli.values()];
     return {prog, hechas, sinMarcar, fuera, cli: lista.length, cliVis: lista.filter(r => r.h).length, lista, horasMes: {dias, jor, en}};
   }
+  const conUlt = c => [c.ciudad, window.Ultima ? window.Ultima.txt(c.k) : ''].filter(Boolean).join(' · ');
   const filaC = (nom, der, cls, sub) => `<div class="vs-cli"><div class="vs-cli-n">${esc(nom)}${sub ? `<small>${esc(sub)}</small>` : ''}</div>${der ? `<span class="vs-h ${cls || ''}">${esc(der)}</span>` : ''}</div>`;
   function horasHtml(h){
     if (!h || !h.visitas) return '';
@@ -377,10 +378,10 @@
   function detDia(x){
     let h = horasHtml(x.horas);
     h += `<div class="vs-sec no">No visitados <b>${x.no.length}</b></div>`;
-    h += x.no.length ? x.no.map(o => filaC(o.c.nombre, '', '', o.c.ciudad)).join('') : '<p class="vs-nada">Visitó todos los locales que le tocaban.</p>';
+    h += x.no.length ? x.no.map(o => filaC(o.c.nombre, '', '', conUlt(o.c))).join('') : '<p class="vs-nada">Visitó todos los locales que le tocaban.</p>';
     h += `<div class="vs-sec si">Visitados <b>${x.si.length}</b><small>Hora</small></div>`;
     const ord = (a, b) => (a.v.e ?? 9999) - (b.v.e ?? 9999);
-    h += x.si.length ? x.si.slice().sort(ord).map(o => filaC(o.c.nombre, hora(o.v.e) + (o.v.s != null ? '–' + hora(o.v.s) : ''), 'ok', o.c.ciudad)).join('') : '<p class="vs-nada">Ninguno.</p>';
+    h += x.si.length ? x.si.slice().sort(ord).map(o => filaC(o.c.nombre, hora(o.v.e) + (o.v.s != null ? '–' + hora(o.v.s) : ''), 'ok', conUlt(o.c))).join('') : '<p class="vs-nada">Ninguno.</p>';
     if (x.fuera.length) h += `<div class="vs-sec fu">Fuera de su ruta <b>${x.fuera.length}</b><small>Hora</small></div>` + x.fuera.slice().sort(ord).map(o => filaC(o.nombre, hora(o.v.e), '')).join('');
     return h;
   }
@@ -391,8 +392,8 @@
     const nunca = x.lista.filter(r => !r.h).sort(porN), faltan = x.lista.filter(r => r.h && r.h < r.p).sort((a, b) => (b.p - b.h) - (a.p - a.h) || porN(a, b));
     const ok = x.lista.filter(r => r.h >= r.p).length;
     h += `<div class="vs-sec no">Sin ninguna visita <b>${nunca.length}</b></div>`;
-    h += nunca.length ? nunca.map(r => filaC(r.c.nombre, `0 de ${r.p}`, 'mal', r.c.ciudad)).join('') : `<p class="vs-nada">Todos sus locales tuvieron al menos una visita ${esSem ? 'en la semana' : 'en el mes'}.</p>`;
-    if (faltan.length) h += `<div class="vs-sec ot">Con visitas de menos <b>${faltan.length}</b><small>Hechas</small></div>` + faltan.map(r => filaC(r.c.nombre, `${r.h} de ${r.p}`, 'medio', r.c.ciudad)).join('');
+    h += nunca.length ? nunca.map(r => filaC(r.c.nombre, `0 de ${r.p}`, 'mal', conUlt(r.c))).join('') : `<p class="vs-nada">Todos sus locales tuvieron al menos una visita ${esSem ? 'en la semana' : 'en el mes'}.</p>`;
+    if (faltan.length) h += `<div class="vs-sec ot">Con visitas de menos <b>${faltan.length}</b><small>Hechas</small></div>` + faltan.map(r => filaC(r.c.nombre, `${r.h} de ${r.p}`, 'medio', conUlt(r.c))).join('');
     h += `<p class="vs-nada">${ok} ${ok === 1 ? 'local tuvo' : 'locales tuvieron'} todas sus visitas.</p>`;
     return h;
   }
@@ -511,12 +512,15 @@
       reps.forEach(p => p.cl.forEach(c => {
         if (!c.gps || (ui.mapaDia !== 'todos' && !c.dias.has(+ui.mapaDia))) return;
         const ic = L.divIcon({className: 'pin', html: `<span style="--c:${p.color}"><b>${esc(iniciales(p.nombre))}</b></span>`, iconSize: [30, 36], iconAnchor: [15, 34]});
-        L.marker(c.gps, {icon: ic}).addTo(mapa).bindPopup(`<b>${esc(c.nombre)}</b>${c.cod ? ` <small>${esc(c.cod)}</small>` : ''}<br>${esc(c.ciudad)}${c.lp || c.pm ? `<br>LP ${esc(c.lp || '—')} · PM ${esc(c.pm || '—')}` : ''}<br><span style="color:${p.color}">${esc(p.nombre)}</span> · ${[...c.dias].sort().map(d => DIA_C[d]).join(' ')}<br><a href="https://www.google.com/maps/dir/?api=1&destination=${c.gps[0]},${c.gps[1]}" target="_blank" rel="noopener">Cómo llegar ›</a>`);
+        L.marker(c.gps, {icon: ic}).addTo(mapa).bindPopup(`<b>${esc(c.nombre)}</b>${c.cod ? ` <small>${esc(c.cod)}</small>` : ''}<br>${esc(c.ciudad)}${c.lp || c.pm ? `<br>LP ${esc(c.lp || '—')} · PM ${esc(c.pm || '—')}` : ''}${window.Ultima && window.Ultima.txt(c.k) ? '<br><b>' + esc(window.Ultima.txt(c.k).replace('últ.', 'Última')) + '</b>' : ''}<br><span style="color:${p.color}">${esc(p.nombre)}</span> · ${[...c.dias].sort().map(d => DIA_C[d]).join(' ')}<br><a href="https://www.google.com/maps/dir/?api=1&destination=${c.gps[0]},${c.gps[1]}" target="_blank" rel="noopener">Cómo llegar ›</a>`);
         pts.push(c.gps);
       }));
       if (pts.length) mapa.fitBounds(pts, {padding: [36, 36], maxZoom: 14});
     }).catch(() => { $('mapa').innerHTML = '<p class="vacio">No se pudo cargar el mapa (revisá la conexión).</p>'; });
   }
+
+  // Datos para la IA de clientes (app/ia-datos.js): cada uno ve solo lo suyo
+  window.TM2 = {datos: () => D, sesion: () => S, visibles, nombre: () => nombreSesion(S)};
 
   // ------------------------------------------------------------------
   //  Arranque
@@ -557,7 +561,7 @@
     const carga = $('carga'); puenteAnomalias();
     try {
       const datos = await Datos.cargar(p => { const b = $('cargaBar'); if (b) b.style.width = Math.round(10 + p * 85) + '%'; });
-      armar(datos); if (window.Ficha) Ficha.iniciar(datos);
+      armar(datos); if (window.Ficha) Ficha.iniciar(datos); if (window.Ultima) window.Ultima.cargar().then(ok => { if (ok && S) pintar(); });
     } catch (e){
       console.error(e);
       carga.innerHTML = `<div class="carga-err"><b>No se pudieron cargar los datos</b><small>${esc(e.message)}</small><button type="button" onclick="location.reload()">Reintentar</button></div>`;

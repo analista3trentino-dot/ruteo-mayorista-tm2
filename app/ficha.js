@@ -198,7 +198,7 @@
     box.innerHTML = `<div class="tf-hoja" role="dialog" aria-modal="true" aria-label="Ficha del cliente">
       <div class="tf-cab"><div class="tf-in">
         <div class="tf-fila"><button type="button" class="tf-x" data-cerrar aria-label="Volver"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><polyline points="15 6 9 12 15 18"/></svg></button>
-          <div class="tf-t"><b>${esc(c.nombre)}</b><small>${esc(p.vc)} · ${esc(String(p.nombre).split(' ')[0])} · ${esc(c.ciudad)}${A ? ' · Mayorista ' + A.seg + (A.pm ? ' · PM ' + esc(A.pm.split('-')[0]) : '') : ''}</small></div><span id="tfAnillo"></span></div>
+          <div class="tf-t"><b>${esc(c.nombre)}</b><small>${esc(p.vc)} · ${esc(String(p.nombre).split(' ')[0])} · ${esc(c.ciudad)}${A ? ' · Mayorista ' + A.seg + (A.pm ? ' · PM ' + esc(A.pm.split('-')[0]) : '') : ''}${window.Ultima && window.Ultima.txt(c.k) ? ' · ' + esc(window.Ultima.txt(c.k)) : ''}</small></div><span id="tfAnillo"></span></div>
         <div class="tf-tabs" role="tablist" id="tfTabs"></div>
       </div></div>
       <div class="tf-cuerpo"><div class="tf-in" id="tfCuerpo"></div></div>
@@ -580,5 +580,5 @@
   function excelSugerido(){ return bajarArchivo(...SUGERIDO_MAY); }
 
 
-  window.Ficha = {iniciar: d => { D = d; cargarImagenes(); }, abrir, datosCliente, excelEquipo, excelSugerido, galeria};
+  window.Ficha = {historial, iniciar: d => { D = d; cargarImagenes(); }, abrir, datosCliente, excelEquipo, excelSugerido, galeria};
 })();

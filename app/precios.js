@@ -264,7 +264,7 @@
     armar();
     modo = { lista: cli.lp ? String(cli.lp).trim() : null, cliente: cli, scroll: window.scrollY };
     filtro = { q: '' }; mostrados = POR_PAGINA; $('pvBuscar').value = '';
-    $('lpCli').innerHTML = `<b>${esc(cli.nombre)}</b><div class="lp-tags">${cli.codigo ? `<span class="lp-cod">${esc(cli.codigo)}</span>` : ''}<span class="lp-tag lp">Usa LP ${esc(cli.lp || '—')}</span><span class="lp-tag pm">PM ${esc(cli.pm || '—')}</span></div>`;
+    $('lpCli').innerHTML = `<b>${esc(cli.nombre)}</b><div class="lp-tags">${cli.codigo ? `<span class="lp-cod">${esc(cli.codigo)}</span>` : ''}<span class="lp-tag lp">Usa LP ${esc(cli.lp || '—')}</span><span class="lp-tag pm">PM ${esc(cli.pm || '—')}</span></div>${window.Ultima && cli.codigo ? window.Ultima.html(cli.codigo, cli.alias) : ''}`;
     const v = $('lpSheet'); v.hidden = false; v.scrollTop = 0;
     document.body.classList.add('lp-abierta');
     try { history.pushState({lp: 1}, ''); } catch (e){}
@@ -327,5 +327,5 @@
     document.documentElement.style.setProperty('--lp-n', LV.length || 1);
   }
 
-  window.Precios = { abrirCliente, cerrar, mostrar(){ armar(); pintar(); cargar(); pedirStock(); } };
+  window.Precios = { asegurar(){ return productos ? Promise.resolve() : (cargar() || Promise.resolve()); }, lista: () => productos, stock: () => Stock, abrirCliente, cerrar, mostrar(){ armar(); pintar(); cargar(); pedirStock(); } };
 })();
