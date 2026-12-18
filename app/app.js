@@ -138,7 +138,7 @@
   // ------------------------------------------------------------------
   let S = null, ui = {tab: 'hoy', dia: '', sem: '', modo: 'semana', mes: '', abiertos: new Set(), mapaDia: 'todos'};
   function saludo(){ const h = new Date().getHours(); return h < 12 ? 'Buen día' : h < 19 ? 'Buenas tardes' : 'Buenas noches'; }
-  function nombreSesion(s){ if (!s) return ''; if (s.rol === 'sup') return SUPERVISORAS[s.id].nombre; if (s.rol === 'rep') return (REP.get(s.id) || {}).nombre || s.id; return 'Vista general'; }
+  function nombreSesion(s){ if (!s) return ''; if (s.rol === 'sup') return SUPERVISORAS[s.id].nombre; if (s.rol === 'rep') return (REP.get(s.id) || {}).nombre || s.id; return 'Jefatura'; }
   const ICO_P = {
     rep: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-8h10v8M7 17h10"/></svg>',
     sup: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17.5" cy="9" r="2.5"/><path d="M16 14.2a5 5 0 0 1 5.5 4.8"/></svg>',
@@ -151,7 +151,7 @@
     const box = document.createElement('div'); box.id = 'portada'; box.className = 'portada';
     const tel = String(SOPORTE.telefono).replace(/\D/g, '').replace(/^0/, '595');
     const nom = s && !(s.rol === 'rep' && s.h === 'VAC') ? String(nombreSesion(s)).split(' ')[0] : '';
-    const seguir = s ? `<span class="po-av${s.rol === 'sup' ? ' s' : s.rol === 'gen' ? ' j' : ''}" ${s.rol === 'rep' ? `style="background:${(REP.get(s.id) || {}).color}"` : ''}>${s.rol === 'gen' ? ICO_P.gen : esc(iniciales(nombreSesion(s)))}</span><span class="po-txt"><small>Continuar como</small><b>${esc(nombreSesion(s))}</b><em>${s.rol === 'sup' ? 'Supervisora · ' + s.id : s.rol === 'rep' ? 'Repositor · ' + s.id : 'Vista general · TM2'}</em></span><span class="po-ir">${ICO_P.flecha}</span>` : '';
+    const seguir = s ? `<span class="po-av${s.rol === 'sup' ? ' s' : s.rol === 'gen' ? ' j' : ''}" ${s.rol === 'rep' ? `style="background:${(REP.get(s.id) || {}).color}"` : ''}>${s.rol === 'gen' ? ICO_P.gen : esc(iniciales(nombreSesion(s)))}</span><span class="po-txt"><small>Continuar como</small><b>${esc(nombreSesion(s))}</b><em>${s.rol === 'sup' ? 'Supervisora · ' + s.id : s.rol === 'rep' ? 'Repositor · ' + s.id : 'Jefatura · TM2'}</em></span><span class="po-ir">${ICO_P.flecha}</span>` : '';
     box.innerHTML = `
       <div class="po-fondo" aria-hidden="true">
         <svg class="po-ruta" viewBox="0 0 400 800" preserveAspectRatio="xMidYMid slice">
@@ -189,13 +189,13 @@
       opc.innerHTML = `
         <button type="button" class="po-btn" data-rol="rep"><span class="po-ic">${ICO_P.rep}</span><span><b>Soy repositor</b><small>Elegí tu nombre · ${REPS.length} repositores</small></span></button>
         <button type="button" class="po-btn" data-rol="sup"><span class="po-ic">${ICO_P.sup}</span><span><b>Soy supervisora</b><small>Mi equipo de repositores</small></span></button>
-        <button type="button" class="po-btn" data-rol="gen"><span class="po-ic">${ICO_P.gen}</span><span><b>Vista general</b><small>Jefatura · las dos supervisoras</small></span></button>`;
+        <button type="button" class="po-btn" data-rol="gen"><span class="po-ic">${ICO_P.gen}</span><span><b>Jefatura</b><small>Las dos supervisoras</small></span></button>`;
       opc.querySelectorAll('[data-rol]').forEach(b => b.onclick = () => elegirRol(b.dataset.rol));
     };
     const persona = x => `<button type="button" class="po-btn${x.vac ? ' vac' : ''}" data-k="${x.k}"${x.vac ? ' data-vac="1"' : ''}><span class="po-av" style="--c:${x.vac ? '#8894A8' : (x.c || '#2E5BFF')}">${x.vac ? '—' : esc(iniciales(x.n))}</span><span><b>${esc(x.n)}</b><small>${esc(x.s)}</small></span></button>`;
     const elegirRol = r => {
       rol = r; elegido = null; $('ptClave').hidden = true;
-      if (r === 'gen'){ elegido = 'GENERAL'; pedirClave('Contraseña de la vista general'); return; }
+      if (r === 'gen'){ elegido = 'GENERAL'; pedirClave('Contraseña de Jefatura'); return; }
       const volver = `<button type="button" class="po-volver" id="ptVolver">${ICO_P.volver}Volver</button>`;
       if (r === 'sup') opc.innerHTML = volver + `<p class="po-grupo">Elegí tu nombre</p>` + Object.entries(SUPERVISORAS).map(([k, v]) => persona({k, n: v.nombre, s: k + ' · ' + v.zona, c: '#0EA371'})).join('');
       else opc.innerHTML = volver + Object.keys(SUPERVISORAS).concat(['']).map(sk => { const ps = REPS.filter(p => (p.sup || '') === sk); if (!ps.length) return ''; return `<p class="po-grupo">${sk ? 'Equipo de ' + esc(SUPERVISORAS[sk].nombre) : 'Otros'}</p>` + ps.map(p => persona({k: p.vc, n: p.nombre, s: p.vc + (p.zona ? ' · ' + p.zona : ''), c: p.color, vac: esVacante(p)})).join(''); }).join('');
