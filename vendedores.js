@@ -28,7 +28,7 @@ const REPOSITORES = {
   // ---------- Equipo de Emilia Grossi (TM22) ----------
   "TM2116": "NORA ROJAS",            // Pv. Ind Abasto
   "TM2213": "YONATAN VILLASBOA",     // Pv. Mercado SL / Cap R1
-  "TM2214": "MAURICIA AVALOS",       // Pv. Ind Mercado SL / Rubencito
+  "TM2214": "VACANTE",       // Pv. Ind Mercado SL / Rubencito
   "TM2215": "LIZ ROMERO",            // Pv. Ind Guarambaré
   "TM2314": "NOE CAÑETE",            // Pv. Asunción
   "TM2315": "ADRIANA PAREDES",       // Pv. San Lorenzo / Capiatá
